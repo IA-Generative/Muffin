@@ -228,7 +228,7 @@ page (`include_complexity`), si elle a besoin d'un OCR. `app/ocr/scanned.py` (`r
   `MABOULANGERIE_*`) : elle rend des boîtes de texte relatives à l'image, que l'on rattache à la plus petite région de
   texte du layout qui les contient ; celles qui tombent dans une région qui n'est pas du texte sont écartées, comme le pod
   les masque. Elle ne rend pas les mots, seulement les lignes. Maboulangerie ne peut pas annuler une tâche : une page
-  révoquée la laisse finir. Injoignable, en échec, trop lente ou sans texte, la page retombe sur Tesseract comme avec le pod.
+  révoquée la laisse finir. **Pas de repli sur Tesseract** avec ce lecteur : une page que Maboulangerie ne lit pas (injoignable, tâche en échec, trop lente) fait échouer l'extraction du fichier avec `ScannedPagesNotRead`, qui se rejoue ; une page vraiment vide (aucune région, aucun texte lu) est gardée sans texte.
 - **Le markdown** (`app/ocr/assemble.py`) : titres (`#` pour le titre du document, `##` pour une section), paragraphes,
   listes ; ni image, ni formule, ni sigle, ni en-tête, ni pied de page, ni numéro. Les lignes sont des `TextItem` de
   liteparse, dans l'ordre du markdown, donc `build_text_boxes` les y retrouve toutes (`char_start`/`char_end`) et le

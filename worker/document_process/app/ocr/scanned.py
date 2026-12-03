@@ -43,6 +43,16 @@ def is_scanned(page: Any) -> bool:
     return stats.text_length < settings.OCR_SCANNED_MIN_CHARS and has_images
 
 
+class ScannedPagesNotRead(RuntimeError):
+    """OCR_READER=maboulangerie: pages that its OCR service did not read. There is no local fallback, so the file fails
+    (and can be replayed) rather than being extracted with another engine."""
+
+
+class _Nothing(str):
+    """Why a page gave no text although nothing went wrong: no region found on it, nothing read in them. A blank scan,
+    not an error."""
+
+
 @dataclass
 class ReadPage:
     """A page the pods read: its markdown, its positioned lines, and the layout it was read with (#409)."""
@@ -100,6 +110,8 @@ class ScannedPageReader:
         self._backend = backend
         # Who reads the text of the regions: None, the ocr pod; otherwise the object that sends a page to Maboulangerie.
         self._ocr = ocr
+        # The pages of the last read() that failed because there was nothing on them, not because something broke.
+        self.empty: set[int] = set()
         # What is left of the document's cap on descriptions.
         self._budget = settings.CAPTION_MAX_PER_DOCUMENT
 
@@ -108,6 +120,7 @@ class ScannedPageReader:
     ) -> tuple[dict[int, ReadPage], list[int]]:
         """Returns the pages read - page number to what was read - and the numbers of those that were not."""
         waiting = list(scanned)
+        self.empty = set()
         active: dict[int, _Job] = {}
         read: dict[int, ReadPage] = {}
         failed: list[int] = []
@@ -128,6 +141,8 @@ class ScannedPageReader:
                         continue
                     del active[number]
                     if isinstance(outcome, str):
+                        if isinstance(outcome, _Nothing):
+                            self.empty.add(number)
                         logger.warning(f"Page {number} of {document_id} not read by the OCR pods: {outcome}")
                         failed.append(number)
                     else:
@@ -199,7 +214,7 @@ class ScannedPageReader:
         layout = PageLayout.model_validate(job.result.result)
         self._forget(job)
         if not layout.regions:
-            return "no region found on the page"
+            return _Nothing("no region found on the page")
         job.layout = layout
         as_text = settings.OCR_READ_TABLES_AS_TEXT
         regions_for_ocr, table_regions = [], []
@@ -316,7 +331,7 @@ class ScannedPageReader:
                 markers[order] = describe.image_block(text)
         markdown, items = assemble.assemble(job.layout, job.text, job.page.width, job.page.height, job.tables, markers)
         if not markdown.strip():
-            return "nothing was read on the page"
+            return _Nothing("nothing was read on the page")
         return ReadPage(markdown, items, job.layout, rendered, captions)
 
     def _revoke(self, job: _Job) -> None:
@@ -416,6 +431,20 @@ def read_scanned_pages(document_id: str, data: bytes, result: Any, reader: Scann
         page.layout_regions = regions.regions_of(done.layout, done.captions)
         page.layout_tables = [table.payload(done.layout) for table in done.tables]
         replaced[number] = page
+    if settings.OCR_READER == "maboulangerie":
+        # No local fallback: a page that was only blank is kept without text, one that could not be read fails the file.
+        blank = sorted(set(failed) & getattr(reader, "empty", set()))
+        failed = [number for number in failed if number not in blank]
+        if failed:
+            raise ScannedPagesNotRead(
+                f"Maboulangerie's OCR did not read {len(failed)} page(s) of {document_id}: {pages_list(sorted(failed))}"
+            )
+        for number in blank:
+            page = dataclasses.replace(
+                next(page for page in scanned if page.page_num == number), text="", text_items=[]
+            )
+            page.layout_regions, page.layout_tables = [], []
+            replaced[number] = page
     if failed:
         logger.warning(
             f"{len(failed)} page(s) of {document_id} fall back on liteparse's own OCR: {pages_list(sorted(failed))}"

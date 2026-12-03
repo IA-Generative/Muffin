@@ -1,15 +1,29 @@
 """The text of a scanned page read by Maboulangerie's OCR service (app/ocr/maboulangerie.py, OCR_READER)."""
 
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
-from app import reuse
+from app import parsing, reuse
 from app.config import settings
 from app.ocr import maboulangerie, scanned
 from app.ocr.contracts import Box, PageLayout, PageText, Region, RegionType
 from app.ocr.maboulangerie import MaboulangerieOcr, OcrJob, to_page_text
-from tests.test_ocr_scanned import Clock, FakeApp, FakeResult, FakeStorage, _images, _pages
+from tests.test_ocr_scanned import (
+    Clock,
+    FakeApp,
+    FakeReader,
+    FakeResult,
+    FakeStorage,
+    _images,
+    _pages,
+    _parsed,
+    _read,
+    _result,
+    _scan_stats,
+    _shot,
+)
 
 TITLE = Box(x_min=0.1, y_min=0.05, x_max=0.9, y_max=0.15)
 BODY = Box(x_min=0.1, y_min=0.2, x_max=0.9, y_max=0.6)
@@ -259,3 +273,64 @@ def test_the_client_is_built_from_the_settings_on_the_first_page(monkeypatch):
 @pytest.mark.parametrize("name", ["OCR_READER", "MABOULANGERIE_URL", "MABOULANGERIE_OCR_SERVICE"])
 def test_the_settings_exist(name):
     assert hasattr(settings, name) and maboulangerie
+
+
+# --- no local fallback ---
+
+
+@pytest.fixture
+def storage(monkeypatch):
+    fake = MagicMock()
+    monkeypatch.setattr("app.storage.storage", fake)
+    return fake
+
+
+@pytest.fixture(autouse=True)
+def _layout_engine(monkeypatch):
+    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
+    monkeypatch.setattr(settings, "OCR_PAGE_WINDOW", 4)
+    monkeypatch.setattr(settings, "OCR_STAGE_TIMEOUT_SECONDS", 100)
+    monkeypatch.setattr(settings, "OCR_POLL_SECONDS", 1)
+    monkeypatch.setattr(scanned, "raise_if_revoked", lambda: None)
+
+
+def _scans(*numbers):
+    pages_ = [_parsed(n, stats=_scan_stats()) for n in numbers]
+    return _result(*pages_, screenshots=[_shot(n, 1654) for n in numbers])
+
+
+def test_a_page_maboulangerie_did_not_read_fails_the_file_and_tesseract_is_not_tried(monkeypatch, storage):
+    monkeypatch.setattr(settings, "OCR_READER", "maboulangerie")
+    fallback = MagicMock()
+    monkeypatch.setattr(parsing, "tesseract_pages", fallback)
+    reader = FakeReader(read={2: _read("lu")}, failed=[3])
+
+    with pytest.raises(scanned.ScannedPagesNotRead, match="3"):
+        scanned.read_scanned_pages("doc-1", b"pdf", _scans(2, 3), reader)
+    fallback.assert_not_called()
+
+
+def test_a_blank_page_is_kept_without_text_and_does_not_fail_the_file(monkeypatch, storage):
+    monkeypatch.setattr(settings, "OCR_READER", "maboulangerie")
+    fallback = MagicMock()
+    monkeypatch.setattr(parsing, "tesseract_pages", fallback)
+    reader = FakeReader(read={2: _read("lu")}, failed=[3])
+    reader.empty = {3}
+
+    out = scanned.read_scanned_pages("doc-1", b"pdf", _scans(2, 3), reader)
+
+    fallback.assert_not_called()
+    assert [page.text for page in out.pages] == ["lu", ""]
+    assert out.pages[1].layout_regions == [] and out.pages[1].layout_tables == []
+
+
+def test_the_reader_tells_a_blank_page_from_a_page_that_broke():
+    ocr = FakeOcr(lambda number, regions: _job(FakeClient(output={"bboxes": []}), regions))
+    reader = _reader(FakeApp(layout=_layout_with_distinct_boxes), ocr)
+    reader.read("doc-1", _pages(1), _images(1))
+    assert reader.empty == {1}
+
+    ocr = FakeOcr(lambda number, regions: _job(FakeClient(status="failed", error="boom"), regions))
+    reader = _reader(FakeApp(layout=_layout_with_distinct_boxes), ocr)
+    reader.read("doc-1", _pages(1), _images(1))
+    assert reader.empty == set()
