@@ -254,6 +254,10 @@ désactivée par défaut en amont et doit être explicitement activée côté se
 | `MABOULANGERIE_OCR_SERVICE` | Le service de Maboulangerie qui lit les pages (nom ou id) | `OCR` | idem |
 | `MABOULANGERIE_OCR_TASK` | La tâche de ce service qui lit le texte d'une image entière (`s3_key` en entrée, `bboxes` en sortie) : l'OCR sera un seul service avec une tâche par étape | `ocr` | idem |
 | `MABOULANGERIE_OCR_MIN_SCORE` | Score sous lequel Maboulangerie écarte une boîte de texte (paramètre `threshold` de la tâche). Entre dans l'empreinte avec `OCR_READER` | `0.5` | idem |
+| `MABOULANGERIE_LAYOUT_SERVICE` | Le service de Maboulangerie dont le worker léger appelle la tâche de layout (nom ou id). Les autres réglages `MABOULANGERIE_*` (URL, clé) sont ceux d'`OCR_READER` ci-dessus | `Layout` | **worker/maboulangerie** (`app/config.py`) |
+| `MABOULANGERIE_LAYOUT_TASK` | La tâche de ce service : `s3_key` en entrée, `bboxes` avec `label` en sortie | `layout` | idem |
+| `MABOULANGERIE_TASK_TIMEOUT_SECONDS` | Durée maximale d'une tâche de Maboulangerie, attente en file comprise. Passée, la tâche Celery échoue : pas de repli | `300` | idem |
+| `MABOULANGERIE_POLL_SECONDS` | Intervalle auquel le worker regarde l'état de la tâche | `0.5` | idem |
 | `OCR_SCANNED_MIN_CHARS` | Une page est lue par les pods d'OCR (`OCR_ENGINE=layout`) quand liteparse dit qu'elle est scannée ou que son texte est illisible, ou qu'elle a moins de ce nombre de caractères natifs **et** des images (une page blanche n'est pas envoyée) | `20` | **worker/document_process** (`app/config.py`, `app/ocr/scanned.py`) |
 | `OCR_PAGE_WINDOW` | Nombre de pages d'un même document entre les mains des pods à la fois (le layout puis le texte d'une page) : la file d'un pod n'en reçoit jamais plus, comme `PARSE_WINDOW` pour les plages | `4` | idem |
 | `OCR_STAGE_TIMEOUT_SECONDS` | Durée maximale d'une étape d'une page (le layout, puis le texte), à partir de son envoi - l'attente dans la file derrière les pages d'autres documents comprise. Au-delà, la tâche envoyée est révoquée et la page retombe sur l'OCR de liteparse (Tesseract) | `900` | idem |
