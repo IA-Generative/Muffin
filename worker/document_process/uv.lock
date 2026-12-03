@@ -652,6 +652,23 @@ wheels = [
 ]
 
 [[package]]
+name = "maboulangerie-sdk"
+version = "0.2.0"
+source = { url = "https://github.com/mitchou10/Maboulangerie/archive/refs/tags/sdk-v0.2.0.tar.gz", subdirectory = "sdk" }
+dependencies = [
+    { name = "httpx" },
+]
+sdist = { hash = "sha256:29a4a197030966552c9595c5610d31c111b2295bb32b72a43d5ac42fa9744fd2" }
+
+[package.metadata]
+requires-dist = [
+    { name = "celery", marker = "extra == 'celery'", specifier = ">=5.4" },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "kombu", marker = "extra == 'simple'", specifier = ">=5.4" },
+]
+provides-extras = ["celery", "simple"]
+
+[[package]]
 name = "markdownify"
 version = "1.2.3"
 source = { registry = "https://pypi.org/simple" }
@@ -715,6 +732,7 @@ dependencies = [
     { name = "httpx" },
     { name = "liteparse" },
     { name = "loguru" },
+    { name = "maboulangerie-sdk" },
     { name = "openpyxl" },
     { name = "pillow" },
     { name = "pyarrow" },
@@ -748,6 +766,7 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "liteparse", specifier = ">=2.14.4" },
     { name = "loguru", specifier = ">=0.7.3" },
+    { name = "maboulangerie-sdk", url = "https://github.com/mitchou10/Maboulangerie/archive/refs/tags/sdk-v0.2.0.tar.gz", subdirectory = "sdk" },
     { name = "openpyxl", specifier = ">=3.1.5" },
     { name = "pillow", specifier = ">=11.0.0" },
     { name = "pyarrow", specifier = ">=26.0.0" },

@@ -89,6 +89,12 @@ def _ocr_pods(collection_settings: dict[str, Any] | None = None) -> dict[str, An
         "min_pixels": worker_settings.OCR_REGION_MIN_PIXELS,
         "max_regions": worker_settings.OCR_MAX_REGIONS_PER_PAGE,
         "tables_as_text": worker_settings.OCR_READ_TABLES_AS_TEXT,
+        # Who reads the text. Only when it is not the pod, so that the fingerprints of before stay.
+        **(
+            {"reader": worker_settings.OCR_READER, "reader_min_score": worker_settings.MABOULANGERIE_OCR_MIN_SCORE}
+            if worker_settings.OCR_READER != "pod"
+            else {}
+        ),
         # The pages carry their layout (#409): an extraction made before has none, and a document extracted now must
         # not be given pages without it.
         "regions": 1,

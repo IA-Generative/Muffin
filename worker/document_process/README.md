@@ -223,6 +223,12 @@ page (`include_complexity`), si elle a besoin d'un OCR. `app/ocr/scanned.py` (`r
   tâche **attend en interrogeant l'état des résultats** (pas de `get()` bloquant) ; entre deux interrogations elle regarde si
   elle a été révoquée (#326) et, si oui, révoque ce qu'elle a envoyé. Son emplacement dans le pod d'extraction est occupé
   pendant ce temps.
+- **Le lecteur du texte** (`OCR_READER`) : `pod` (défaut) envoie les régions au pod `ocr`. Avec `maboulangerie`, la page
+  entière est lue par la tâche OCR de Maboulangerie (`app/ocr/maboulangerie.py`, client de `maboulangerie-sdk`, réglages
+  `MABOULANGERIE_*`) : elle rend des boîtes de texte relatives à l'image, que l'on rattache à la plus petite région de
+  texte du layout qui les contient ; celles qui tombent dans une région qui n'est pas du texte sont écartées, comme le pod
+  les masque. Elle ne rend pas les mots, seulement les lignes. Maboulangerie ne peut pas annuler une tâche : une page
+  révoquée la laisse finir. Injoignable, en échec, trop lente ou sans texte, la page retombe sur Tesseract comme avec le pod.
 - **Le markdown** (`app/ocr/assemble.py`) : titres (`#` pour le titre du document, `##` pour une section), paragraphes,
   listes ; ni image, ni formule, ni sigle, ni en-tête, ni pied de page, ni numéro. Les lignes sont des `TextItem` de
   liteparse, dans l'ordre du markdown, donc `build_text_boxes` les y retrouve toutes (`char_start`/`char_end`) et le

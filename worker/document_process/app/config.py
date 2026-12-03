@@ -1,5 +1,6 @@
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -42,6 +43,17 @@ class WorkerSettings(BaseSettings):
     OCR_LANGUAGE: str = "fra"
     # What reads a scanned page: "tesseract" (liteparse's own OCR, the default) or "layout" (the OCR pods).
     OCR_ENGINE: Literal["tesseract", "layout"] = "tesseract"
+    # Who reads the text of the regions of a scanned page (OCR_ENGINE=layout): the ocr pod ("pod") or the OCR service of
+    # Maboulangerie ("maboulangerie", app/ocr/maboulangerie.py). The layout and the tables stay with their pods.
+    OCR_READER: Literal["pod", "maboulangerie"] = "pod"
+    # Maboulangerie's API, and the key of a client (mbc_..., not a worker's mbk_...). The service and the task that read
+    # a page: the OCR is one service with a task for each step.
+    MABOULANGERIE_URL: str = ""
+    MABOULANGERIE_CLIENT_API_KEY: SecretStr = SecretStr("")
+    MABOULANGERIE_OCR_SERVICE: str = "OCR"
+    MABOULANGERIE_OCR_TASK: str = "ocr"
+    # The score under which Maboulangerie drops a box of text.
+    MABOULANGERIE_OCR_MIN_SCORE: float = 0.5
     # The DPI the pages handed to the OCR pods are rendered at.
     OCR_PAGE_DPI: int = 200
     # Which regions of a page are kept: under the score or the size (in pixels, on the smaller side), a
