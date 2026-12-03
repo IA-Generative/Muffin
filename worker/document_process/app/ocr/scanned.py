@@ -88,6 +88,7 @@ class ScannedPageReader:
         sleep: Callable[[float], None] = time.sleep,
         captions: describe.CaptionConfig | None = None,
         backend: Any = None,
+        ocr: Any = None,
     ) -> None:
         if app is None:
             from app.celery_app import celery_app as app
@@ -97,6 +98,8 @@ class ScannedPageReader:
         # Who describes the images (#411); None: nobody does.
         self._captions = captions if captions is not None and captions.enabled else None
         self._backend = backend
+        # Who reads the text of the regions: None, the ocr pod; otherwise the object that sends a page to Maboulangerie.
+        self._ocr = ocr
         # What is left of the document's cap on descriptions.
         self._budget = settings.CAPTION_MAX_PER_DOCUMENT
 
@@ -210,11 +213,11 @@ class ScannedPageReader:
             regions_for_ocr.append(region.model_dump(mode="json"))
         number = job.page.page_num
         # The text pod masks the tables it was not asked to read, so the two read their own parts of the page.
-        job.reads = {
-            "ocr": self._app.send_task(
-                routing.OCR_REGIONS_TASK, args=[document_id, number, job.image_key, regions_for_ocr]
-            )
-        }
+        try:
+            job.reads = {"ocr": self._send_ocr(document_id, number, job.image_key, regions_for_ocr)}
+        except Exception as error:
+            # Maboulangerie cannot be reached: the page falls back, the file goes on.
+            return f"the ocr step could not be sent: {error}"
         if table_regions:
             job.reads["table"] = self._app.send_task(
                 routing.TABLE_REGIONS_TASK, args=[document_id, number, job.image_key, table_regions]
@@ -223,6 +226,11 @@ class ScannedPageReader:
         job.result = None
         job.deadline = self._clock() + settings.OCR_STAGE_TIMEOUT_SECONDS
         return None
+
+    def _send_ocr(self, document_id: str, number: int, image_key: str, regions: list[dict]) -> Any:
+        if self._ocr is not None:
+            return self._ocr.send(document_id, number, image_key, regions)
+        return self._app.send_task(routing.OCR_REGIONS_TASK, args=[document_id, number, image_key, regions])
 
     def _on_read(self, document_id: str, job: _Job) -> ReadPage | str | None:
         assert job.layout is not None
@@ -351,6 +359,15 @@ def _images_for(data: bytes, scanned: list[Any], result: Any) -> dict[int, bytes
     return images
 
 
+def _ocr_reader() -> Any:
+    """What reads the text of the regions when it is not the pod: Maboulangerie, if OCR_READER says so."""
+    if settings.OCR_READER != "maboulangerie":
+        return None
+    from app.ocr.maboulangerie import MaboulangerieOcr
+
+    return MaboulangerieOcr()
+
+
 def caption_config(document_id: str) -> describe.CaptionConfig | None:
     """Who describes this document's images, by its collection's settings (#411). None when they cannot be known: the
     pages are then read without descriptions."""
@@ -382,7 +399,7 @@ def read_scanned_pages(document_id: str, data: bytes, result: Any, reader: Scann
     started = time.monotonic()
     try:
         images = _images_for(data, scanned, result)
-        reader = reader or ScannedPageReader(storage=storage, captions=caption_config(document_id))
+        reader = reader or ScannedPageReader(storage=storage, captions=caption_config(document_id), ocr=_ocr_reader())
         read, failed = reader.read(document_id, scanned, images)
     finally:
         try:

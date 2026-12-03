@@ -109,6 +109,11 @@ services:
       OCR_ENGINE: layout
       # The tables are read as tables by the worker-ocr-table service (#410), not as text. Same in the three services.
       OCR_READ_TABLES_AS_TEXT: "false"
+      # The text of the scanned pages is read by the ocr pod, or by Maboulangerie's OCR service (pod | maboulangerie).
+      # Same in the three services. Maboulangerie needs its URL and a client key (mbc_...).
+      OCR_READER: ${OCR_READER:-pod}
+      MABOULANGERIE_URL: ${MABOULANGERIE_URL:-}
+      MABOULANGERIE_CLIENT_API_KEY: ${MABOULANGERIE_CLIENT_API_KEY:-}
       # The images and tables are described by the worker-ocr-vision service (#411) when a collection chose the local engine.
       VISION_POD_ENABLED: "true"
       REDIS_URL: redis://redis:6379/0
