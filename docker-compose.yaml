@@ -176,6 +176,21 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # The light worker that answers the layout task by calling Maboulangerie (worker/maboulangerie), in place of the
+  # layout pod: it consumes the same queue, so only one of the two may run (`--profile maboulangerie` and
+  # `--scale worker-ocr-layout=0`). It needs Maboulangerie's URL, a client key (mbc_...) and the same S3 bucket.
+  worker-maboulangerie:
+    profiles: [maboulangerie]
+    build:
+      context: ./worker/maboulangerie
+      dockerfile: Dockerfile
+    environment:
+      <<: *ocr-pod-env
+      MABOULANGERIE_URL: ${MABOULANGERIE_URL:-}
+      MABOULANGERIE_CLIENT_API_KEY: ${MABOULANGERIE_CLIENT_API_KEY:-}
+    depends_on: *ocr-pod-depends-on
+    restart: unless-stopped
+
   worker-ocr:
     build:
       context: ./worker/ocr

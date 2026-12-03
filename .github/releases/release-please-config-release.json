@@ -45,6 +45,16 @@
         },
         {
           "type": "toml",
+          "path": "worker/maboulangerie/pyproject.toml",
+          "jsonpath": "project.version"
+        },
+        {
+          "type": "toml",
+          "path": "worker/maboulangerie/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='muffin-worker-maboulangerie')].version"
+        },
+        {
+          "type": "toml",
           "path": "worker/ocr/pyproject.toml",
           "jsonpath": "project.version"
         },
