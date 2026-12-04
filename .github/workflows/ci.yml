@@ -39,7 +39,6 @@ jobs:
       worker_evaluation: ${{ steps.filter.outputs.worker_evaluation }}
       worker_document_edit: ${{ steps.filter.outputs.worker_document_edit }}
       worker_maboulangerie: ${{ steps.filter.outputs.worker_maboulangerie }}
-      worker_ocr_table: ${{ steps.filter.outputs.worker_ocr_table }}
       worker_ocr_vision: ${{ steps.filter.outputs.worker_ocr_vision }}
       worker_owui_sync: ${{ steps.filter.outputs.worker_owui_sync }}
       worker_tabular: ${{ steps.filter.outputs.worker_tabular }}
@@ -68,8 +67,6 @@ jobs:
               - 'worker/document_edit/**'
             worker_maboulangerie:
               - 'worker/maboulangerie/**'
-            worker_ocr_table:
-              - 'worker/table/**'
             worker_ocr_vision:
               - 'worker/vision/**'
             worker_owui_sync:
@@ -93,7 +90,6 @@ jobs:
           WORKER_EVALUATION: ${{ steps.filter.outputs.worker_evaluation }}
           WORKER_DOCUMENT_EDIT: ${{ steps.filter.outputs.worker_document_edit }}
           WORKER_MABOULANGERIE: ${{ steps.filter.outputs.worker_maboulangerie }}
-          WORKER_OCR_TABLE: ${{ steps.filter.outputs.worker_ocr_table }}
           WORKER_OCR_VISION: ${{ steps.filter.outputs.worker_ocr_vision }}
           WORKER_OWUI_SYNC: ${{ steps.filter.outputs.worker_owui_sync }}
           WORKER_TABULAR: ${{ steps.filter.outputs.worker_tabular }}
@@ -121,9 +117,6 @@ jobs:
           fi
           if [ "$WORKER_MABOULANGERIE" = "true" ] || [ "$CI" = "true" ]; then
             add '{"name":"worker-maboulangerie","context":"worker/maboulangerie","dockerfile":"worker/maboulangerie/Dockerfile","target":"runtime"}'
-          fi
-          if [ "$WORKER_OCR_TABLE" = "true" ] || [ "$CI" = "true" ]; then
-            add '{"name":"worker-ocr-table","context":"worker/table","dockerfile":"worker/table/Dockerfile","target":"runtime"}'
           fi
           if [ "$WORKER_OCR_VISION" = "true" ] || [ "$CI" = "true" ]; then
             add '{"name":"worker-ocr-vision","context":"worker/vision","dockerfile":"worker/vision/Dockerfile","target":"runtime"}'
@@ -184,7 +177,7 @@ jobs:
     uses: ./.github/workflows/lint.yml
     needs:
       - path-filter
-    if: ${{ needs.path-filter.outputs.frontend == 'true' || needs.path-filter.outputs.backend == 'true' || needs.path-filter.outputs.worker_document_process == 'true' || needs.path-filter.outputs.worker_evaluation == 'true' || needs.path-filter.outputs.worker_document_edit == 'true' || needs.path-filter.outputs.worker_maboulangerie == 'true' || needs.path-filter.outputs.worker_ocr_table == 'true' || needs.path-filter.outputs.worker_ocr_vision == 'true' || needs.path-filter.outputs.worker_owui_sync == 'true' || needs.path-filter.outputs.worker_tabular == 'true' || needs.path-filter.outputs.worker_tts == 'true' || needs.path-filter.outputs.ci == 'true' }}
+    if: ${{ needs.path-filter.outputs.frontend == 'true' || needs.path-filter.outputs.backend == 'true' || needs.path-filter.outputs.worker_document_process == 'true' || needs.path-filter.outputs.worker_evaluation == 'true' || needs.path-filter.outputs.worker_document_edit == 'true' || needs.path-filter.outputs.worker_maboulangerie == 'true' || needs.path-filter.outputs.worker_ocr_vision == 'true' || needs.path-filter.outputs.worker_owui_sync == 'true' || needs.path-filter.outputs.worker_tabular == 'true' || needs.path-filter.outputs.worker_tts == 'true' || needs.path-filter.outputs.ci == 'true' }}
     permissions:
       contents: read
 
@@ -192,7 +185,7 @@ jobs:
     uses: ./.github/workflows/unit-tests.yml
     needs:
       - path-filter
-    if: ${{ needs.path-filter.outputs.backend == 'true' || needs.path-filter.outputs.worker_document_process == 'true' || needs.path-filter.outputs.worker_evaluation == 'true' || needs.path-filter.outputs.worker_document_edit == 'true' || needs.path-filter.outputs.worker_maboulangerie == 'true' || needs.path-filter.outputs.worker_ocr_table == 'true' || needs.path-filter.outputs.worker_ocr_vision == 'true' || needs.path-filter.outputs.worker_owui_sync == 'true' || needs.path-filter.outputs.worker_tabular == 'true' || needs.path-filter.outputs.worker_tts == 'true' || needs.path-filter.outputs.ci == 'true' }}
+    if: ${{ needs.path-filter.outputs.backend == 'true' || needs.path-filter.outputs.worker_document_process == 'true' || needs.path-filter.outputs.worker_evaluation == 'true' || needs.path-filter.outputs.worker_document_edit == 'true' || needs.path-filter.outputs.worker_maboulangerie == 'true' || needs.path-filter.outputs.worker_ocr_vision == 'true' || needs.path-filter.outputs.worker_owui_sync == 'true' || needs.path-filter.outputs.worker_tabular == 'true' || needs.path-filter.outputs.worker_tts == 'true' || needs.path-filter.outputs.ci == 'true' }}
     permissions:
       contents: read
 

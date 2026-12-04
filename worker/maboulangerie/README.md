@@ -11,6 +11,7 @@ que les pods sont remplacés.
 | Tâche | File | Remplace | Appelle (Maboulangerie) |
 |---|---|---|---|
 | `app.tasks.layout_page` | `document_layout` | l'ancien pod `layout` (supprimé) | service `Layout`, tâche `layout` |
+| `app.tasks.table_regions` | `document_table` | l'ancien pod `table` (supprimé) | service `Tables`, tâche `recognise` |
 
 ## Ce que le worker reconstruit
 
@@ -26,6 +27,18 @@ La tâche `layout` de Maboulangerie rend des boîtes relatives avec un label, tr
   droite. C'est une heuristique, moins fiable que celle du modèle sur une mise en page compliquée.
 - Pas de `polygon` : les régions sont des rectangles.
 
+## Les tableaux
+
+Maboulangerie lit les tableaux que le layout a trouvés (`bboxes` de label `table`, sans modèle ici) et rend leurs
+cellules : ligne, colonne, `rowspan`, `colspan`, texte et boîte. Le worker en refait un `PageTables` :
+
+- **L'en-tête** : la première ligne est un en-tête quand elle est faite de mots au-dessus de lignes de données (même
+  règle que le pod).
+- **Le score** : Maboulangerie n'en donne pas. Un tableau avec une ligne vide ou une cellule fusionnée vide est à 0,5
+  (douteux, sous `OCR_TABLE_MIN_SCORE`), les autres à 1. Le pod le tirait aussi de la part du texte qui tombait dans les
+  cellules : cette information n'existe plus.
+- Pas de distinction `<th>` / `<td>` côté Maboulangerie : seul l'en-tête reconstruit ci-dessus le dit.
+
 ## Pas de repli
 
 Si Maboulangerie est injoignable, que la tâche échoue ou dépasse `MABOULANGERIE_TASK_TIMEOUT_SECONDS`, la tâche
@@ -38,9 +51,10 @@ Celery échoue : la page n'est pas lue et l'extraction du fichier échoue (`Scan
 | `MABOULANGERIE_URL` | API de Maboulangerie | *(vide)* |
 | `MABOULANGERIE_CLIENT_API_KEY` | clé d'API d'un client (`mbc_…`) - secret | *(vide)* |
 | `MABOULANGERIE_LAYOUT_SERVICE` / `MABOULANGERIE_LAYOUT_TASK` | service et tâche du layout | `Layout` / `layout` |
+| `MABOULANGERIE_TABLE_SERVICE` / `MABOULANGERIE_TABLE_TASK` / `MABOULANGERIE_TABLE_PADDING` | service, tâche et marge (pixels) des tableaux | `Tables` / `recognise` / `10` |
 | `MABOULANGERIE_TASK_TIMEOUT_SECONDS` | durée maximale d'une tâche, attente en file comprise | `300` |
 | `MABOULANGERIE_POLL_SECONDS` | intervalle d'interrogation | `0.5` |
-| `LAYOUT_QUEUE_NAME` | la file consommée | `document_layout` |
+| `LAYOUT_QUEUE_NAME` / `TABLE_QUEUE_NAME` | les files consommées | `document_layout` / `document_table` |
 | `AWS_*` | le S3 des images de pages, **le même que celui de Maboulangerie** | RustFS local |
 | `OCR_REGION_MIN_SCORE`, `OCR_REGION_MIN_PIXELS`, `OCR_MAX_REGIONS_PER_PAGE`, `LAYOUT_TABLE_MIN_SCORE`, `LAYOUT_DUPLICATE_OVERLAP` | filtre des régions, comme le pod | voir `app/config.py` |
 

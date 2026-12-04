@@ -107,7 +107,7 @@ services:
       # image through this anchor, which they must: the chunking and the summary run in the enrichment one and
       # fingerprint the extraction they follow (app/reuse.py).
       OCR_ENGINE: layout
-      # The tables are read as tables by the worker-ocr-table service (#410), not as text. Same in the three services.
+      # The tables are read as tables by Maboulangerie's Tables service (#410), not as text. Same in the three services.
       OCR_READ_TABLES_AS_TEXT: "false"
       # The text of the scanned pages is read by Maboulangerie's OCR service: its URL and a client key (mbc_...).
       MABOULANGERIE_URL: ${MABOULANGERIE_URL:-}
@@ -154,7 +154,7 @@ services:
     restart: unless-stopped
 
   # The scanned pages (#403): the layout of a page is asked of Maboulangerie by this light worker (worker/maboulangerie),
-  # and the text of its regions by the extraction worker itself. There is no fallback: a page Maboulangerie does not
+  # and the tables of its regions (same worker, queue document_table), and the text by the extraction worker itself. There is no fallback: a page Maboulangerie does not
   # read fails the file. Both need Maboulangerie's URL and a client key (mbc_...) - the worker also needs the S3 bucket.
   worker-maboulangerie:
     build:
@@ -173,15 +173,6 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
-    restart: unless-stopped
-
-  # The tables of the scanned pages (#410): their structure (SLANet_plus) and the text of their cells.
-  worker-ocr-table:
-    build:
-      context: ./worker/table
-      dockerfile: Dockerfile
-    environment: *ocr-pod-env
-    depends_on: *ocr-pod-depends-on
     restart: unless-stopped
 
   # The descriptions of the images and tables of the scanned pages (#411): Florence-2 base. CPU inference is the slowest

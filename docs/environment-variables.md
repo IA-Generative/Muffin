@@ -246,7 +246,7 @@ désactivée par défaut en amont et doit être explicitement activée côté se
 | `LEGACY_QUEUE_NAME` | La queue unique d'avant #291, encore vidée par le pod d'extraction pendant une release pour ne rien perdre à la bascule - à retirer ensuite | `document_processing` | **worker/document_process** (`app/config.py`, `Dockerfile`) |
 | `OCR_LANGUAGE` | Code langue Tesseract (ISO 639-2) utilisé pour l'OCR des pages scannées | `fra` | idem (pipeline OCR) |
 | `OCR_ENGINE` | Ce qui lit les pages scannées : `tesseract` (l'OCR de liteparse) ou `layout` (le layout et le texte lus par Maboulangerie, les tableaux et les images par leurs pods, voir `worker/document_process/README.md`). **Aucun repli** : une page que Maboulangerie ne lit pas fait échouer l'extraction du fichier. **Défaut du code : `tesseract`** - un déploiement qui ne configure rien ne change pas ; le chart (`helm/values/common-values.yaml`) et le `docker-compose.yaml` le mettent à `layout`. **À régler à l'identique dans les trois pods de `worker/document_process`** (extraction, enrichissement, reconstruction d'index) : le découpage et le résumé tournent dans le pod d'enrichissement et calculent leur empreinte (#300) à partir de celle de l'extraction, qui dépend de ce réglage - un pod en désaccord casse la réutilisation des résultats d'un même fichier, sans erreur | `tesseract` | **worker/document_process** (`app/config.py`, `app/ocr/scanned.py`, `app/reuse.py`) |
-| `LAYOUT_QUEUE_NAME` / `TABLE_QUEUE_NAME` | Queues Celery du layout (consommée par `worker/maboulangerie`) et de la structure des tableaux (pod `table`). Propres au worker : le backend n'y envoie jamais. Le pod d'extraction envoie à ces queues, il ne les consomme pas | `document_layout` / `document_table` | **worker/document_process** (`app/config.py`, `app/celery_app.py`, `app/ocr/routing.py`) |
+| `LAYOUT_QUEUE_NAME` / `TABLE_QUEUE_NAME` | Queues Celery du layout et des tableaux, consommées toutes deux par `worker/maboulangerie`. Propres au worker : le backend n'y envoie jamais. Le pod d'extraction envoie à ces queues, il ne les consomme pas | `document_layout` / `document_table` | **worker/document_process** (`app/config.py`, `app/celery_app.py`, `app/ocr/routing.py`) |
 | `VISION_QUEUE_NAME` | Queue réservée au futur pod `vision` (descriptions des images et des tableaux) | `document_vision` | idem |
 | `MABOULANGERIE_URL` | URL de l'API de Maboulangerie (`http://maboulangerie-backend:8000`). Requise avec `OCR_ENGINE=layout` | *(vide)* | idem |
 | `MABOULANGERIE_CLIENT_API_KEY` | Clé d'API d'un client Maboulangerie (`mbc_…`, créée dans `/api/me/api-keys`) - pas une clé de worker (`mbk_…`). **Secret**. Requise avec `OCR_ENGINE=layout` | *(vide)* | idem |
@@ -255,6 +255,10 @@ désactivée par défaut en amont et doit être explicitement activée côté se
 | `MABOULANGERIE_OCR_MIN_SCORE` | Score sous lequel Maboulangerie écarte une boîte de texte (paramètre `threshold` de la tâche). Entre dans l'empreinte avec `OCR_READER` | `0.5` | idem |
 | `MABOULANGERIE_LAYOUT_SERVICE` | Le service de Maboulangerie dont le worker léger appelle la tâche de layout (nom ou id). Les autres réglages `MABOULANGERIE_*` (URL, clé) sont ceux d'`OCR_READER` ci-dessus | `Layout` | **worker/maboulangerie** (`app/config.py`) |
 | `MABOULANGERIE_LAYOUT_TASK` | La tâche de ce service : `s3_key` en entrée, `bboxes` avec `label` en sortie | `layout` | idem |
+| `MABOULANGERIE_TABLE_SERVICE` / `MABOULANGERIE_TABLE_TASK` | Le service de Maboulangerie qui lit les tableaux (queue `document_table`, même worker) et sa tâche : `s3_key` et `bboxes` (les régions `table`) en entrée, `tables` (cellules, spans, texte) en sortie. Le score d'un tableau est reconstruit par le worker (Maboulangerie n'en donne pas) : un tableau avec une ligne vide ou une cellule fusionnée vide est douteux. **Pas de repli** : un tableau non lu fait échouer la tâche | `Tables` / `recognise` | **worker/maboulangerie** (`app/config.py`, `app/tables.py`) |
+| `MABOULANGERIE_TABLE_PADDING` | Pixels ajoutés autour de chaque tableau avant de le lire | `10` | idem |
+| `LAYOUT_TABLE_MIN_SCORE` | Score minimal d'un **tableau**, plus bas que celui des autres régions : un tableau que le modèle ne voit pas n'est lu par personne (ses cellules ne sont pas une région de texte), un faux tableau ne coûte qu'un recadrage. Un tableau dessiné simplement a été trouvé à 0,46 : à régler sur des documents réels | `0.3` | **worker/maboulangerie** (`app/config.py`, `app/layout.py`) |
+| `LAYOUT_DUPLICATE_OVERLAP` | Deux régions dont l'une en recouvre au moins cette part de l'autre sont une seule région vue deux fois : celle au meilleur score reste | `0.9` | **worker/maboulangerie** (`app/config.py`, `app/layout.py`) |
 | `MABOULANGERIE_TASK_TIMEOUT_SECONDS` | Durée maximale d'une tâche de Maboulangerie, attente en file comprise. Passée, la tâche Celery échoue : pas de repli | `300` | idem |
 | `MABOULANGERIE_POLL_SECONDS` | Intervalle auquel le worker regarde l'état de la tâche | `0.5` | idem |
 | `OCR_SCANNED_MIN_CHARS` | Une page est lue par les pods d'OCR (`OCR_ENGINE=layout`) quand liteparse dit qu'elle est scannée ou que son texte est illisible, ou qu'elle a moins de ce nombre de caractères natifs **et** des images (une page blanche n'est pas envoyée) | `20` | **worker/document_process** (`app/config.py`, `app/ocr/scanned.py`) |
@@ -334,22 +338,14 @@ Image à part (`worker-tabular`), sans modèle : DuckDB sur les copies Parquet d
 | `QUERY_WORK_DIR` | Où est fait le dossier privé de chaque requête (le volume inscriptible du pod) | `/tmp` (image) |
 | `SQL_TASK_SOFT_TIME_LIMIT_SECONDS` | Limite souple de la tâche, téléchargement compris | `180` |
 
-## worker/table et worker/vision — pods d'OCR par layout (#410, #411)
+## worker/vision — pod de description des images (#411)
 
-Chacun est une image à part (`worker-ocr-table`, `worker-ocr-vision`) avec ses modèles ONNX officiels de PaddlePaddle embarqués.
-Ils partagent avec le worker d'extraction `REDIS_URL`, `AWS_*`, `STORAGE_*_TIMEOUT_SECONDS`, le nom de leur queue
-(`TABLE_QUEUE_NAME` / `VISION_QUEUE_NAME`), `MODELS_DIR` et la limite souple de leur tâche : voir plus haut. Propres aux pods :
+C'est une image à part (`worker-ocr-vision`). Elle partage avec le worker d'extraction `REDIS_URL`, `AWS_*`, `STORAGE_*_TIMEOUT_SECONDS`, le nom de sa queue
+(`VISION_QUEUE_NAME`), `MODELS_DIR` et la limite souple de sa tâche : voir plus haut. Propres au pod :
 
 | Variable | Définition | Défaut | Utilisée par |
 |---|---|---|---|
-| `LAYOUT_TABLE_MIN_SCORE` | Score minimal d'un **tableau**, plus bas que celui des autres régions : un tableau que le modèle ne voit pas n'est lu par personne (ses cellules ne sont pas une région de texte), un faux tableau ne coûte qu'un recadrage. Un tableau dessiné simplement a été trouvé à 0,46 : à régler sur des documents réels | `0.3` | **worker/maboulangerie** (`app/config.py`, `app/layout.py`) |
-| `LAYOUT_DUPLICATE_OVERLAP` | Deux régions dont l'une en recouvre au moins cette part de l'autre sont une seule région vue deux fois : celle au meilleur score reste | `0.9` | **worker/maboulangerie** (`app/config.py`, `app/layout.py`) |
-| `OCR_LINE_MIN_SCORE` | Score minimal d'une ligne lue ; en dessous, elle est écartée. `0` garde toutes les lignes avec leur score, à l'appelant de juger d'une lecture médiocre | `0.0` | idem |
-| `TABLE_MODEL_NAME` | Dossier, sous `MODELS_DIR`, du modèle SLANet_plus (export ONNX officiel) qui lit la structure d'un tableau. Le pod `table` lit aussi le texte des cellules avec les modèles `OCR_DET_MODEL_NAME` / `OCR_REC_MODEL_NAME` du pod `ocr` | `SLANet_plus_onnx` | **worker/table** (`app/config.py`, `app/tables.py`) |
-| `TABLE_CROP_MARGIN_PIXELS` | Pixels de la page gardés autour d'un tableau avant de le lire, pour ne pas perdre une bordure que le layout a coupée de près | `8` | idem |
-| `TABLE_MAX_CELLS` | Au-delà de ce nombre de cellules, un tableau n'est pas lu (un tableur ne se lit pas sur un scan) et la page retombe sur la lecture de secours | `5000` | idem |
-| `TABLE_MAX_PER_PAGE` | Nombre maximal de tableaux lus par page | `20` | idem |
-| `ONNX_INTRA_OP_THREADS` | Threads qu'ONNX Runtime peut utiliser pour une page ou une région (`0` : son choix). À régler sur les CPU du pod divisés par la concurrence du worker | `0` | les deux pods |
+| `ONNX_INTRA_OP_THREADS` | Threads qu'ONNX Runtime peut utiliser pour une page ou une région (`0` : son choix). À régler sur les CPU du pod divisés par la concurrence du worker | `0` | le pod vision |
 | `VISION_QUEUE_NAME` | Queue du pod vision | `document_vision` | **worker/vision** (`app/config.py`) et le worker d'extraction |
 | `VISION_MODEL_NAME` | Dossier, sous `MODELS_DIR`, de Florence-2 base (poids et code, embarqués dans l'image à une révision figée ; `transformers` est figé, rien n'est téléchargé à l'exécution) | `Florence-2-base` | **worker/vision** (`app/config.py`, `app/florence.py`) |
 | `VISION_TASK` | Tâche de Florence-2 demandée : la description détaillée | `<MORE_DETAILED_CAPTION>` | idem |

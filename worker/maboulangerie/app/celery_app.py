@@ -8,9 +8,14 @@ celery_app = Celery("muffin_worker_maboulangerie", broker=settings.REDIS_URL, ba
 celery_app.conf.update(
     task_default_queue=settings.LAYOUT_QUEUE_NAME,
     # With its own exchange and routing key, as the extraction worker declares and sends to it.
-    task_queues=(
-        Queue(settings.LAYOUT_QUEUE_NAME, Exchange(settings.LAYOUT_QUEUE_NAME), routing_key=settings.LAYOUT_QUEUE_NAME),
+    task_queues=tuple(
+        Queue(name, Exchange(name), routing_key=name)
+        for name in (settings.LAYOUT_QUEUE_NAME, settings.TABLE_QUEUE_NAME)
     ),
+    task_routes={
+        "app.tasks.layout_page": {"queue": settings.LAYOUT_QUEUE_NAME},
+        "app.tasks.table_regions": {"queue": settings.TABLE_QUEUE_NAME},
+    },
     task_soft_time_limit=settings.TASK_SOFT_TIME_LIMIT_SECONDS,
     task_acks_late=True,
     broker_transport_options={"visibility_timeout": settings.BROKER_VISIBILITY_TIMEOUT_SECONDS},

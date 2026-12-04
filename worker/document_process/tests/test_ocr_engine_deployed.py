@@ -37,7 +37,7 @@ def test_every_pod_of_the_chart_and_compose_tells_the_vision_pod_is_there(chart,
 
 
 def test_every_pod_of_the_chart_reads_the_tables_the_same_way(chart):
-    """Part of the fingerprint too, and what decides whether the table pod is asked."""
+    """Part of the fingerprint too, and what decides whether the tables are asked."""
     values = {pod: chart[pod]["env"].get("OCR_READ_TABLES_AS_TEXT") for pod in PODS}
     assert set(values.values()) == {"false"}, values
 
@@ -46,7 +46,7 @@ def test_the_chart_runs_the_pods_that_engine_sends_pages_to(chart):
     """OCR_ENGINE=layout with no pod to send to would make every scanned page wait for its timeout."""
     for pod, queue in (
         ("maboulangerie", "document_layout"),
-        ("ocr_table", "document_table"),
+        ("maboulangerie", "document_table"),
         ("ocr_vision", "document_vision"),
     ):
         # The light worker has no args: its image starts it on the queue.
@@ -56,7 +56,7 @@ def test_the_chart_runs_the_pods_that_engine_sends_pages_to(chart):
 
 
 def test_the_chart_has_no_pod_that_reads_the_text_any_more(chart):
-    assert "ocr" not in chart and "ocr_layout" not in chart
+    assert not {"ocr", "ocr_layout", "ocr_table"} & set(chart)
 
 
 def test_every_pod_of_the_chart_can_reach_maboulangerie(chart):
@@ -76,11 +76,11 @@ def test_every_service_of_the_compose_file_reads_the_tables_the_same_way(compose
 
 
 def test_the_compose_file_has_no_pod_that_reads_the_text_any_more(compose):
-    assert "worker-ocr" not in compose and "worker-ocr-layout" not in compose
+    assert not {"worker-ocr", "worker-ocr-layout", "worker-ocr-table"} & set(compose)
 
 
 def test_the_compose_file_starts_the_ocr_pods_with_everything_else(compose):
-    for name in ("worker-maboulangerie", "worker-ocr-table", "worker-ocr-vision"):
+    for name in ("worker-maboulangerie", "worker-ocr-vision"):
         assert "profiles" not in compose[name], f"{name} would not start with `docker compose up`"
         assert "redis" in compose[name]["depends_on"] and "rustfs" in compose[name]["depends_on"]
 
