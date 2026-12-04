@@ -198,10 +198,10 @@ pour une adresse) dit où est un passage : les intervalles de caractères à sur
 ## Pages scannées par analyse de layout (#403)
 
 Lire une page scannée région par région (layout, puis OCR, puis tableaux) au lieu de la confier d'un bloc à Tesseract.
-**Le layout et le texte viennent de Maboulangerie** : le pod d'extraction garde liteparse et orchestre, il envoie le
-layout par une tâche Celery (`app/ocr/routing.py`) que le worker léger [`worker/maboulangerie`](../maboulangerie/README.md)
-confie à Maboulangerie, et il envoie lui-même le texte à son service OCR. Les tableaux et les descriptions restent à des
-pods avec leur modèle et leur queue : [`worker/table`](../table/README.md) et [`worker/vision`](../vision/README.md)
+**Le layout, les tableaux et le texte viennent de Maboulangerie** : le pod d'extraction garde liteparse et orchestre, il
+envoie le layout et les tableaux par des tâches Celery (`app/ocr/routing.py`) que le worker léger
+[`worker/maboulangerie`](../maboulangerie/README.md) confie à Maboulangerie, et il envoie lui-même le texte à son
+service OCR. Seules les descriptions restent à un pod avec son modèle et sa queue : [`worker/vision`](../vision/README.md)
 (Florence-2 base). Le pod d'extraction n'en consomme aucune queue.
 
 ## L'orchestration (#408)

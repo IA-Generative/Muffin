@@ -408,7 +408,6 @@
     "worker_owui_sync": { "$ref": "#/definitions/workloadComponent" },
     "document_enrichment": { "$ref": "#/definitions/workloadComponent" },
     "maboulangerie": { "$ref": "#/definitions/workloadComponent" },
-    "ocr_table": { "$ref": "#/definitions/workloadComponent" },
     "ocr_vision": { "$ref": "#/definitions/workloadComponent" },
     "tabular": { "$ref": "#/definitions/workloadComponent" },
     "tts": {

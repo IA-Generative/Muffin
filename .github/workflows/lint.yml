@@ -151,34 +151,6 @@ jobs:
       working-directory: worker/maboulangerie
       run: uv run ruff format --check .
 
-  lint-worker-ocr-table:
-    name: Lint worker/table
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-    - name: Checkout repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-    - name: Set up uv
-      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
-      with:
-        python-version: ${{ inputs.PYTHON_VERSION }}
-        enable-cache: true
-        cache-dependency-glob: worker/table/uv.lock
-
-    - name: Install worker dependencies
-      working-directory: worker/table
-      run: uv sync --group dev
-
-    - name: Ruff check
-      working-directory: worker/table
-      run: uv run ruff check .
-
-    - name: Ruff format check
-      working-directory: worker/table
-      run: uv run ruff format --check .
-
   lint-worker-ocr-vision:
     name: Lint worker/vision
     runs-on: ubuntu-latest

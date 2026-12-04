@@ -7,6 +7,8 @@ class GatewaySettings(BaseSettings):
     # Shared with the extraction worker (worker/document_process/app/config.py): the queue this worker consumes in
     # place of the layout pod.
     LAYOUT_QUEUE_NAME: str = "document_layout"
+    # The queue of the tables: the same worker answers it, in place of the table pod.
+    TABLE_QUEUE_NAME: str = "document_table"
 
     # Where the pages' images are: the bucket Maboulangerie's workers read too.
     AWS_ENDPOINT_URL: str = "http://localhost:9000"
@@ -22,6 +24,11 @@ class GatewaySettings(BaseSettings):
     # The service and the task that find the regions of an image.
     MABOULANGERIE_LAYOUT_SERVICE: str = "Layout"
     MABOULANGERIE_LAYOUT_TASK: str = "layout"
+    # The service and the task that read the tables the layout found.
+    MABOULANGERIE_TABLE_SERVICE: str = "Tables"
+    MABOULANGERIE_TABLE_TASK: str = "recognise"
+    # Pixels added around a table before it is read, so that a tight region does not cut its borders.
+    MABOULANGERIE_TABLE_PADDING: int = 10
     # How long a task may take, from its creation (the wait in Maboulangerie's queue included), and how often it is
     # looked at.
     MABOULANGERIE_TASK_TIMEOUT_SECONDS: float = 5 * 60

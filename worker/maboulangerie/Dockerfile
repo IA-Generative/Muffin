@@ -23,4 +23,4 @@ ENV HOME=/tmp
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
   CMD celery -A app.celery_app inspect ping -d celery@$$HOSTNAME || exit 1
 # No model here: a task waits for Maboulangerie, so a pool of threads runs many at once.
-CMD ["celery", "-A", "app.celery_app", "worker", "--loglevel=info", "-Q", "document_layout", "-P", "threads", "-c", "16"]
+CMD ["celery", "-A", "app.celery_app", "worker", "--loglevel=info", "-Q", "document_layout,document_table", "-P", "threads", "-c", "16"]
