@@ -31,13 +31,22 @@ class GroupRepository:
         return [user_id for user_id in result if user_id]
 
     async def group_ids_of(self, user_id: str) -> list[str]:
-        """The groups a user is a member of here, as what a share points to (a group's id)."""
-        result = await self.db.scalars(
-            select(GroupMember.group_id).where(
-                GroupMember.user_id == user_id, GroupMember.status == MemberStatus.ACTIVE
-            )
+        """The groups a user is in here, as what a share points to (a group's id): the ones they are a member of and
+        every group above them, whose shares reach them too."""
+        tree = (
+            select(Group.id, Group.parent_id)
+            .join(GroupMember, GroupMember.group_id == Group.id)
+            .where(GroupMember.user_id == user_id, GroupMember.status == MemberStatus.ACTIVE)
+            .cte("tree", recursive=True)
         )
-        return [str(group_id) for group_id in result]
+        tree = tree.union(select(Group.id, Group.parent_id).join(tree, Group.id == tree.c.parent_id))
+        return [str(group_id) for group_id in await self.db.scalars(select(tree.c.id))]
+
+    async def ancestor_ids(self, group_id: uuid.UUID) -> set[uuid.UUID]:
+        """The group and every group above it: what a new parent must not be among, or the groups would loop."""
+        chain = select(Group.id, Group.parent_id).where(Group.id == group_id).cte("chain", recursive=True)
+        chain = chain.union(select(Group.id, Group.parent_id).join(chain, Group.id == chain.c.parent_id))
+        return set(await self.db.scalars(select(chain.c.id)))
 
     async def _get_external(self, source: ResourceSource, external_id: str) -> Group | None:
         return await self.db.scalar(select(Group).where(Group.source == source, Group.external_id == external_id))
@@ -129,8 +138,8 @@ class GroupRepository:
             is not None
         )
 
-    async def create(self, owner_id: str, name: str, description: str) -> Group:
-        group = Group(name=name, description=description, owner_id=owner_id)
+    async def create(self, owner_id: str, name: str, description: str, parent_id: uuid.UUID | None = None) -> Group:
+        group = Group(name=name, description=description, owner_id=owner_id, parent_id=parent_id)
         self.db.add(group)
         await self.db.flush()
         return group

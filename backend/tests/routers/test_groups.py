@@ -225,3 +225,51 @@ async def test_signing_in_turns_the_invitations_to_groups_into_members(client):
 
     _as("julie-sub")
     assert [item["id"] for item in (await client.get("/api/groups")).json()] == [group["id"]]
+
+
+# --- groups inside groups ---
+
+
+async def test_a_group_sits_under_another_and_its_members_are_reached_by_what_is_shared_with_the_parent(client):
+    parent = await _make(client, "Direction")
+    _as("owner")
+    child = (await client.post("/api/groups", json={"name": "Finance", "parent_id": parent["id"]})).json()
+    assert child["parent_id"] == parent["id"]
+    await client.post(f"/api/groups/{child['id']}/members", json={"user_id": "alice"})
+
+    async with async_session_factory() as session:
+        reached = await GroupRepository(session).group_ids_of("alice")
+    assert set(reached) == {parent["id"], child["id"]}
+
+    # The other way round nothing is inherited: someone in the parent only is not in the child.
+    await client.post(f"/api/groups/{parent['id']}/members", json={"user_id": "bob"})
+    async with async_session_factory() as session:
+        assert await GroupRepository(session).group_ids_of("bob") == [parent["id"]]
+
+
+async def test_a_group_cannot_be_put_under_itself_or_under_one_of_its_own(client):
+    top = await _make(client, "Haut")
+    _as("owner")
+    middle = (await client.post("/api/groups", json={"name": "Milieu", "parent_id": top["id"]})).json()
+    assert (await client.patch(f"/api/groups/{top['id']}", json={"parent_id": top["id"]})).status_code == 422
+    assert (await client.patch(f"/api/groups/{top['id']}", json={"parent_id": middle["id"]})).status_code == 422
+
+
+async def test_only_a_group_the_caller_manages_can_be_a_parent(client):
+    theirs = await _make(client, "À eux", owner="someone")
+    _as("owner")
+    response = await client.post("/api/groups", json={"name": "Intrus", "parent_id": theirs["id"]})
+    assert response.status_code == 422
+
+
+async def test_a_group_leaves_its_parent_and_survives_its_deletion(client):
+    parent = await _make(client, "Direction")
+    _as("owner")
+    child = (await client.post("/api/groups", json={"name": "Finance", "parent_id": parent["id"]})).json()
+    assert (await client.patch(f"/api/groups/{child['id']}", json={"description": "x"})).json()["parent_id"] == parent[
+        "id"
+    ]
+    assert (await client.patch(f"/api/groups/{child['id']}", json={"parent_id": None})).json()["parent_id"] is None
+    await client.patch(f"/api/groups/{child['id']}", json={"parent_id": parent["id"]})
+    assert (await client.delete(f"/api/groups/{parent['id']}")).status_code == 204
+    assert (await client.get(f"/api/groups/{child['id']}")).json()["parent_id"] is None
