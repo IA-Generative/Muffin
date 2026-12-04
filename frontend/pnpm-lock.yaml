@@ -12,8 +12,8 @@ importers:
         specifier: ^1.15.4
         version: 1.15.4
       '@gouvminint/vue-dsfr':
-        specifier: ^8.21.0
-        version: 8.21.0(@iconify/vue@5.0.1(vue@3.5.46(typescript@6.0.3)))(vue-router@5.5.1(@vue/compiler-sfc@3.5.46)(rolldown@1.2.19)(vite@8.3.8(@types/node@26.6.7))(vue@3.5.46(typescript@6.0.3)))(vue@3.5.46(typescript@6.0.3))
+        specifier: ^9.2.3
+        version: 9.2.3(@iconify/vue@5.0.1(vue@3.5.46(typescript@6.0.3)))(vue-router@5.5.1(@vue/compiler-sfc@3.5.46)(rolldown@1.2.19)(vite@8.3.8(@types/node@26.6.7))(vue@3.5.46(typescript@6.0.3)))(vue@3.5.46(typescript@6.0.3))
       dompurify:
         specifier: ^3.5.0
         version: 3.5.0
@@ -102,9 +102,9 @@ packages:
     resolution: {integrity: sha512-Yu+4TuR7wBI7bBuPMNH4fstwmMweve+lJhopLkPZJ7i4pygjEtzfq4zaniibH5QNd+xjTWb/fEJiqe8nmYqcxg==}
     engines: {node: ^20.19.0 || ^22.12.0 || >=24.0.0}
 
-  '@gouvminint/vue-dsfr@8.21.0':
-    resolution: {integrity: sha512-EbcVp75OSwaePZyGntcjn150wX7lkFfDPT3N3MQPYmdD8IkowHjcQCJvHSPTHaXZdKUooEaG4qop8fnbKdowuw==}
-    engines: {node: ^24.15.0 || >=26.0.0, pnpm: '>=10.0.0'}
+  '@gouvminint/vue-dsfr@9.2.3':
+    resolution: {integrity: sha512-zXA/KDI48R8ayAkB89F+otteSZ/qH9e0FoWSu/P/K3w6dKKsKHhC6eN01BEgr9GJQPDmFmghtbXcRZ7EBOeidA==}
+    engines: {node: ^24.22.1 || >=26.13.0, pnpm: '>=10.0.0'}
     hasBin: true
     peerDependencies:
       '@iconify/vue': ^5.0.0
@@ -425,8 +425,8 @@ packages:
       focus-trap: ^7.0.0
       vue: ^3.0.0
 
-  focus-trap@8.2.4:
-    resolution: {integrity: sha512-oy6dj7WZYgMbbpoOA29K5W++473F1zEzdI1oJgPb6x7yWT36YaWedUe6i6YPWEt5quSh0pRMohVyHLWXUxtdxg==}
+  focus-trap@8.2.6:
+    resolution: {integrity: sha512-4V7uTf/7Ax3ynfbey6K3o8NOfIz+go9atKNtFU+KCP5NWhyvn2M/Qk4HY+9kOi8NWujpglRGe0y6G3r/L5M/Pw==}
 
   fsevents@2.3.3:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
@@ -605,8 +605,8 @@ packages:
     resolution: {integrity: sha512-J7ZjMvHd9O1fcT/5V09QWaaSl2BbWx3F6O08spde82Namf9UB0GxRVIPiNbVsdKkoizHiSpTodo3vp2bAy91MA==}
     engines: {node: '>=6.0.0'}
 
-  tabbable@6.5.1:
-    resolution: {integrity: sha512-dMCuwDUY6Noz3zVKLefBC4wq+aJV20yc7vWmM7uTNGwtQSFF5kX7OUIUsxuVajz/bdt5Xqdah3/0NLjth+cM5A==}
+  tabbable@6.5.2:
+    resolution: {integrity: sha512-XgdnB1nGU6KU4VgMnZPaZCx7M1hBrLyEiZYau2G2gq9UT0d7d4FUBlNX7vvPlm/B1vk1PjrzJBx9Lbv4fsqS9g==}
 
   tinyglobby@0.2.17:
     resolution: {integrity: sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==}
@@ -808,12 +808,12 @@ snapshots:
 
   '@gouvfr/dsfr@1.15.4': {}
 
-  '@gouvminint/vue-dsfr@8.21.0(@iconify/vue@5.0.1(vue@3.5.46(typescript@6.0.3)))(vue-router@5.5.1(@vue/compiler-sfc@3.5.46)(rolldown@1.2.19)(vite@8.3.8(@types/node@26.6.7))(vue@3.5.46(typescript@6.0.3)))(vue@3.5.46(typescript@6.0.3))':
+  '@gouvminint/vue-dsfr@9.2.3(@iconify/vue@5.0.1(vue@3.5.46(typescript@6.0.3)))(vue-router@5.5.1(@vue/compiler-sfc@3.5.46)(rolldown@1.2.19)(vite@8.3.8(@types/node@26.6.7))(vue@3.5.46(typescript@6.0.3)))(vue@3.5.46(typescript@6.0.3))':
     dependencies:
       '@gouvfr/dsfr': 1.14.4
       '@iconify/vue': 5.0.1(vue@3.5.46(typescript@6.0.3))
-      focus-trap: 8.2.4
-      focus-trap-vue: 4.1.0(focus-trap@8.2.4)(vue@3.5.46(typescript@6.0.3))
+      focus-trap: 8.2.6
+      focus-trap-vue: 4.1.0(focus-trap@8.2.6)(vue@3.5.46(typescript@6.0.3))
       vue: 3.5.46(typescript@6.0.3)
       vue-router: 5.5.1(@vue/compiler-sfc@3.5.46)(rolldown@1.2.19)(vite@8.3.8(@types/node@26.6.7))(vue@3.5.46(typescript@6.0.3))
 
@@ -1099,14 +1099,14 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
-  focus-trap-vue@4.1.0(focus-trap@8.2.4)(vue@3.5.46(typescript@6.0.3)):
+  focus-trap-vue@4.1.0(focus-trap@8.2.6)(vue@3.5.46(typescript@6.0.3)):
     dependencies:
-      focus-trap: 8.2.4
+      focus-trap: 8.2.6
       vue: 3.5.46(typescript@6.0.3)
 
-  focus-trap@8.2.4:
+  focus-trap@8.2.6:
     dependencies:
-      tabbable: 6.5.1
+      tabbable: 6.5.2
 
   fsevents@2.3.3:
     optional: true
@@ -1267,7 +1267,7 @@ snapshots:
 
   source-map-js@1.2.4: {}
 
-  tabbable@6.5.1: {}
+  tabbable@6.5.2: {}
 
   tinyglobby@0.2.17:
     dependencies:
