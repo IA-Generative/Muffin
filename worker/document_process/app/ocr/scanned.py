@@ -24,7 +24,6 @@ from app.ocr import assemble, describe, pages, regions, routing
 from app.ocr.contracts import PageDescriptions, PageLayout, PageTables, PageText, RegionToDescribe, RegionType
 from app.ocr.tables import RenderedTable, render_page
 from app.task_revocation import TaskRevoked, raise_if_revoked
-from app.usage_context import current_usage
 
 # The page's image at least this close to OCR_PAGE_DPI is read as it is, without rendering the page again.
 _DPI_TOLERANCE = 0.95
@@ -96,24 +95,22 @@ class ScannedPageReader:
         storage: Any = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
-        captions: describe.CaptionConfig | None = None,
-        backend: Any = None,
         ocr: Any = None,
+        vision: Any = None,
     ) -> None:
         if app is None:
             from app.celery_app import celery_app as app
         if storage is None:
             from app.storage import storage
         self._app, self._storage, self._clock, self._sleep = app, storage, clock, sleep
-        # Who describes the images (#411); None: nobody does.
-        self._captions = captions if captions is not None and captions.enabled else None
-        self._backend = backend
         # Who reads the text of the regions: the object that sends a page to Maboulangerie.
         if ocr is None:
             from app.ocr.maboulangerie import MaboulangerieOcr
 
             ocr = MaboulangerieOcr()
         self._ocr = ocr
+        # Who describes the images and tables (#411): Maboulangerie's Vlm service, made on the first description.
+        self._vision = vision
         # The pages of the last read() that failed because there was nothing on them, not because something broke.
         self.empty: set[int] = set()
         # What is left of the document's cap on descriptions.
@@ -269,33 +266,21 @@ class ScannedPageReader:
         return self._finalize(document_id, job, None)
 
     def _to_describe(self, job: _Job) -> list[RegionToDescribe]:
-        if self._captions is None or job.layout is None:
+        if not settings.CAPTION_ENABLED or job.layout is None:
             return []
         selected = describe.select_regions(job.layout, {table.region_order for table in job.rendered}, self._budget)
         self._budget -= len(selected)
         return selected
 
     def _send_descriptions(self, document_id: str, job: _Job) -> None:
-        assert self._captions is not None
-        number = job.page.page_num
+        if self._vision is None:
+            from app.ocr.maboulangerie import MaboulangerieVision
+
+            self._vision = MaboulangerieVision()
         regions_to_send = [region.model_dump(mode="json") for region in job.to_describe]
-        # The pod's own model, or the hub's model the collection chose (the pod asks the hub through the backend).
-        model = self._captions.resolve(self._backend_client())
-        job.reads = {
-            "describe": self._app.send_task(
-                routing.DESCRIBE_REGIONS_TASK,
-                args=[document_id, number, job.image_key, regions_to_send, None, model, current_usage()],
-            )
-        }
+        job.reads = {"describe": self._vision.send(document_id, job.page.page_num, job.image_key, regions_to_send)}
         job.stage = "describe"
         job.deadline = self._clock() + settings.CAPTION_STAGE_TIMEOUT_SECONDS
-
-    def _backend_client(self) -> Any:
-        if self._backend is None:
-            from app.tasks._shared import backend_client
-
-            self._backend = backend_client
-        return self._backend
 
     def _on_described(self, document_id: str, job: _Job) -> ReadPage | str:
         try:
@@ -315,9 +300,6 @@ class ScannedPageReader:
             item for item in (described.descriptions if described else []) if item.id in asked and item.text.strip()
         ]
         texts = [describe.clean(item.text) for item in found]
-        # Florence-2 answers in English; a model of the hub is asked for French.
-        if described is not None and described.model_version.lower().startswith("florence"):
-            texts = [describe.clean(text) for text in describe.translate(texts, self._backend_client())]
         captions = {
             item.id: (text, described.model_version)
             for item, text in zip(found, texts, strict=True)
@@ -376,19 +358,6 @@ def _images_for(data: bytes, scanned: list[Any], result: Any) -> dict[int, bytes
     return images
 
 
-def caption_config(document_id: str) -> describe.CaptionConfig | None:
-    """Who describes this document's images, by its collection's settings (#411). None when they cannot be known: the
-    pages are then read without descriptions."""
-    try:
-        from app.tasks._shared import backend_client
-
-        collection_id = backend_client.get_document(document_id)["collection_id"]
-        return describe.CaptionConfig.of(backend_client.get_collection_settings(collection_id))
-    except Exception as error:
-        logger.warning(f"Could not tell who describes the images of {document_id}, none will be: {error}")
-        return None
-
-
 def read_scanned_pages(document_id: str, data: bytes, result: Any, reader: ScannedPageReader | None = None) -> Any:
     """`result` (a liteparse ParseResult) with its scanned pages read by the OCR pods. Unchanged - and nothing is
     touched - when OCR_ENGINE is not "layout", or no page needs an OCR."""
@@ -406,7 +375,7 @@ def read_scanned_pages(document_id: str, data: bytes, result: Any, reader: Scann
     started = time.monotonic()
     try:
         images = _images_for(data, scanned, result)
-        reader = reader or ScannedPageReader(storage=storage, captions=caption_config(document_id))
+        reader = reader or ScannedPageReader(storage=storage)
         read, failed = reader.read(document_id, scanned, images)
     finally:
         try:

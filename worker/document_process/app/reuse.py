@@ -58,23 +58,19 @@ def _base(stage: str, content_hash: str) -> dict[str, Any]:
     return {"version": FINGERPRINT_VERSION, "stage": stage, "file": content_hash}
 
 
-def _captions(collection_settings: dict[str, Any] | None) -> dict[str, Any]:
-    """Who describes the images and tables of a scanned page, and which of them (#411): part of what the pages are,
-    since the descriptions are in their text. Nothing when no one does, so that the fingerprints of before stay."""
-    from app.ocr.describe import CaptionConfig
-
-    config = CaptionConfig.of(collection_settings or {})
-    if not config.enabled:
+def _captions() -> dict[str, Any]:
+    """Which images and tables of a scanned page are described, and in which language (#411): part of what the pages
+    are, since the descriptions are in their text. Nothing when nobody describes, so that the fingerprints of before
+    stay. The model is Maboulangerie's (the collection no longer chooses): OCR_PIPELINE_VERSION is raised when it
+    changes."""
+    if not worker_settings.CAPTION_ENABLED:
         return {}
     return {
-        "engine": config.engine,
-        # The vision pod's model is in its image, as the other pods' (OCR_PIPELINE_VERSION is raised when it changes).
-        "model": config.model if config.engine == "openai" else None,
+        "language": worker_settings.MABOULANGERIE_VLM_LANGUAGE,
         "min_pixels": worker_settings.CAPTION_MIN_PIXELS,
         "per_page": worker_settings.CAPTION_MAX_PER_PAGE,
         "per_document": worker_settings.CAPTION_MAX_PER_DOCUMENT,
         "tables": worker_settings.CAPTION_TABLES,
-        "translate": worker_settings.CAPTION_TRANSLATE,
     }
 
 
@@ -99,7 +95,7 @@ def _ocr_pods(collection_settings: dict[str, Any] | None = None) -> dict[str, An
         # setting above says.
         "tables": 1,
         "table_min_score": worker_settings.OCR_TABLE_MIN_SCORE,
-        **({"captions": captions} if (captions := _captions(collection_settings)) else {}),
+        **({"captions": captions} if (captions := _captions()) else {}),
     }
 
 

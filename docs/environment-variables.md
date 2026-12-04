@@ -247,7 +247,6 @@ désactivée par défaut en amont et doit être explicitement activée côté se
 | `OCR_LANGUAGE` | Code langue Tesseract (ISO 639-2) utilisé pour l'OCR des pages scannées | `fra` | idem (pipeline OCR) |
 | `OCR_ENGINE` | Ce qui lit les pages scannées : `tesseract` (l'OCR de liteparse) ou `layout` (le layout et le texte lus par Maboulangerie, les tableaux et les images par leurs pods, voir `worker/document_process/README.md`). **Aucun repli** : une page que Maboulangerie ne lit pas fait échouer l'extraction du fichier. **Défaut du code : `tesseract`** - un déploiement qui ne configure rien ne change pas ; le chart (`helm/values/common-values.yaml`) et le `docker-compose.yaml` le mettent à `layout`. **À régler à l'identique dans les trois pods de `worker/document_process`** (extraction, enrichissement, reconstruction d'index) : le découpage et le résumé tournent dans le pod d'enrichissement et calculent leur empreinte (#300) à partir de celle de l'extraction, qui dépend de ce réglage - un pod en désaccord casse la réutilisation des résultats d'un même fichier, sans erreur | `tesseract` | **worker/document_process** (`app/config.py`, `app/ocr/scanned.py`, `app/reuse.py`) |
 | `LAYOUT_QUEUE_NAME` / `TABLE_QUEUE_NAME` | Queues Celery du layout et des tableaux, consommées toutes deux par `worker/maboulangerie`. Propres au worker : le backend n'y envoie jamais. Le pod d'extraction envoie à ces queues, il ne les consomme pas | `document_layout` / `document_table` | **worker/document_process** (`app/config.py`, `app/celery_app.py`, `app/ocr/routing.py`) |
-| `VISION_QUEUE_NAME` | Queue réservée au futur pod `vision` (descriptions des images et des tableaux) | `document_vision` | idem |
 | `MABOULANGERIE_URL` | URL de l'API de Maboulangerie (`http://maboulangerie-backend:8000`). Requise avec `OCR_ENGINE=layout` | *(vide)* | idem |
 | `MABOULANGERIE_CLIENT_API_KEY` | Clé d'API d'un client Maboulangerie (`mbc_…`, créée dans `/api/me/api-keys`) - pas une clé de worker (`mbk_…`). **Secret**. Requise avec `OCR_ENGINE=layout` | *(vide)* | idem |
 | `MABOULANGERIE_OCR_SERVICE` | Le service de Maboulangerie qui lit les pages (nom ou id) | `OCR` | idem |
@@ -338,41 +337,22 @@ Image à part (`worker-tabular`), sans modèle : DuckDB sur les copies Parquet d
 | `QUERY_WORK_DIR` | Où est fait le dossier privé de chaque requête (le volume inscriptible du pod) | `/tmp` (image) |
 | `SQL_TASK_SOFT_TIME_LIMIT_SECONDS` | Limite souple de la tâche, téléchargement compris | `180` |
 
-## worker/vision — pod de description des images (#411)
-
-C'est une image à part (`worker-ocr-vision`). Elle partage avec le worker d'extraction `REDIS_URL`, `AWS_*`, `STORAGE_*_TIMEOUT_SECONDS`, le nom de sa queue
-(`VISION_QUEUE_NAME`), `MODELS_DIR` et la limite souple de sa tâche : voir plus haut. Propres au pod :
-
-| Variable | Définition | Défaut | Utilisée par |
-|---|---|---|---|
-| `ONNX_INTRA_OP_THREADS` | Threads qu'ONNX Runtime peut utiliser pour une page ou une région (`0` : son choix). À régler sur les CPU du pod divisés par la concurrence du worker | `0` | le pod vision |
-| `VISION_QUEUE_NAME` | Queue du pod vision | `document_vision` | **worker/vision** (`app/config.py`) et le worker d'extraction |
-| `VISION_MODEL_NAME` | Dossier, sous `MODELS_DIR`, de Florence-2 base (poids et code, embarqués dans l'image à une révision figée ; `transformers` est figé, rien n'est téléchargé à l'exécution) | `Florence-2-base` | **worker/vision** (`app/config.py`, `app/florence.py`) |
-| `VISION_TASK` | Tâche de Florence-2 demandée : la description détaillée | `<MORE_DETAILED_CAPTION>` | idem |
-| `VISION_MAX_NEW_TOKENS` / `VISION_NUM_BEAMS` | Longueur maximale d'une description et largeur de la recherche : bornent le temps d'une image | `128` / `3` | idem |
-| `VISION_CROP_MARGIN_PIXELS` | Pixels de la page gardés autour d'une région avant de la décrire | `8` | idem |
-| `VISION_MAX_REGIONS` | Régions décrites par page au plus (garde-fou du pod ; le worker d'extraction plafonne plus bas) | `50` | idem |
-| `TORCH_THREADS` | Threads de PyTorch pour une inférence (`0` : son choix). À régler sur les CPU du pod divisés par la concurrence (`-c`, 1 par défaut : le modèle pèse environ 2 Go par processus) | `0` | idem |
-| `BACKEND_API_URL` / `WORKER_API_KEY` | Le backend, par lequel le pod interroge un modèle du hub qui lit les images (`model` de la tâche autre que Florence-2) : `/api/internal/llm/chat`, la consommation y est enregistrée. Le pod ne porte aucune clé du hub | `http://localhost:8000` / vide | idem (`app/hub.py`) |
-| `HUB_TIMEOUT_SECONDS` / `HUB_MAX_TOKENS` | Délai d'un appel au hub et longueur maximale de sa réponse | `120` / `300` | idem |
-| `VISION_TASK_SOFT_TIME_LIMIT_SECONDS` | Limite souple de la tâche d'une page | `300` | idem |
-
 ## Description des images et des tableaux des pages scannées (#411)
 
-Qui décrit est un réglage **de la collection** (Paramètres → « Description des images ») : `caption_engine` = `local` (le
-pod vision, Florence-2, qui répond en anglais ; la description est traduite en français par le modèle de chat du pipeline)
-ou `openai` (un modèle du hub qui lit les images, `caption_model`, sinon le premier trouvé par `/api/vision-models`). Le
-moteur et le modèle entrent dans l'empreinte de l'extraction (#300) : changer de moteur ne redécrit pas les documents déjà
-extraits (pas de rattrapage) ; les ré-extraire les décrit. Variables du **worker d'extraction** :
+Les images et les tableaux sont décrits par le service `Vlm` de Maboulangerie (tâche `image`), en français, avec **son**
+modèle (`VLM_MODEL`, côté Maboulangerie). Le réglage de la collection (`caption_engine`, `caption_model`, Paramètres →
+« Description des images ») **n'a plus d'effet** : il reste en base et dans l'interface, à retirer dans un autre changement.
+La consommation n'est plus enregistrée par le backend (le modèle n'est plus appelé par son proxy LLM). Variables du
+**worker d'extraction** :
 
 | Variable | Définition | Défaut | Utilisée par |
 |---|---|---|---|
-| `VISION_POD_ENABLED` | Le pod vision est déployé : sans lui, rien n'est décrit, quel que soit le moteur (les deux passent par lui : son modèle, ou un modèle du hub qu'il interroge par le backend). Identique dans les trois pods de l'image, car dans l'empreinte | `false` (chart et compose : `true`) | **worker/document_process** (`app/config.py`, `app/ocr/describe.py`, `app/reuse.py`) |
+| `CAPTION_ENABLED` | Décrire les images et les tableaux avec le service `Vlm` de Maboulangerie. Sans lui, rien n'est décrit. Identique dans les trois pods de l'image, car dans l'empreinte | `false` (chart et compose : `true`) | **worker/document_process** (`app/config.py`, `app/ocr/describe.py`, `app/reuse.py`) |
+| `MABOULANGERIE_VLM_SERVICE` / `MABOULANGERIE_VLM_TASK` / `MABOULANGERIE_VLM_LANGUAGE` | Le service et la tâche qui décrivent une région (`bboxes` sans label en entrée, une `description` par région en sortie), et la langue des descriptions (`language`, en anglais) | `Vlm` / `image` / `French` | idem (`app/ocr/maboulangerie.py`) |
 | `CAPTION_MIN_PIXELS` | Une image n'est décrite que si son petit côté fait au moins ce nombre de pixels de la page | `96` | idem |
 | `CAPTION_MAX_PER_PAGE` | Descriptions par page au plus, les plus grandes régions d'abord | `5` | idem |
 | `CAPTION_MAX_PER_DOCUMENT` | Descriptions par document au plus. Compté par tâche d'extraction : chaque plage de pages d'un long PDF compte pour elle-même | `50` | idem |
 | `CAPTION_TABLES` | Décrire aussi les tableaux lus comme des tableaux (la description va au bout de leur marqueur) | `true` | idem |
-| `CAPTION_TRANSLATE` | Traduire en français les descriptions de Florence-2 (un appel au modèle de chat par page, depuis le worker d'extraction) ; sinon elles restent en anglais | `true` | idem |
 | `CAPTION_MAX_CHARS` | Longueur maximale d'une description dans le texte de la page (coupée à un mot) | `600` | idem |
 | `CAPTION_STAGE_TIMEOUT_SECONDS` | Temps accordé aux descriptions d'une page. Passé ce délai, la page est gardée **sans** elles, sans repasser par la lecture de secours | `300` | idem |
 

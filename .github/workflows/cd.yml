@@ -130,9 +130,6 @@ jobs:
           - name: worker-maboulangerie
             context: worker/maboulangerie
             dockerfile: worker/maboulangerie/Dockerfile
-          - name: worker-ocr-vision
-            context: worker/vision
-            dockerfile: worker/vision/Dockerfile
           - name: worker-owui-sync
             context: worker/owui_sync
             dockerfile: worker/owui_sync/Dockerfile

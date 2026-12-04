@@ -201,8 +201,8 @@ Lire une page scannée région par région (layout, puis OCR, puis tableaux) au 
 **Le layout, les tableaux et le texte viennent de Maboulangerie** : le pod d'extraction garde liteparse et orchestre, il
 envoie le layout et les tableaux par des tâches Celery (`app/ocr/routing.py`) que le worker léger
 [`worker/maboulangerie`](../maboulangerie/README.md) confie à Maboulangerie, et il envoie lui-même le texte à son
-service OCR. Seules les descriptions restent à un pod avec son modèle et sa queue : [`worker/vision`](../vision/README.md)
-(Florence-2 base). Le pod d'extraction n'en consomme aucune queue.
+service OCR. Les descriptions des images partent aussi à Maboulangerie (service `Vlm`) : il n'y a plus de pod avec un modèle côté Muffin.
+Le pod d'extraction ne consomme aucune de ces queues.
 
 ## L'orchestration (#408)
 
@@ -245,20 +245,18 @@ page (`include_complexity`), si elle a besoin d'un OCR. `app/ocr/scanned.py` (`r
 - **Les descriptions** (#411) : les images (au-dessus de `CAPTION_MIN_PIXELS`, les `CAPTION_MAX_PER_PAGE` plus grandes
   d'une page, `CAPTION_MAX_PER_DOCUMENT` par tâche d'extraction) et les tableaux lus comme des tableaux sont décrits **avant
   que la page soit écrite** (pas de rattrapage : la page est écrite une fois, avec). C'est l'étape `describe` du lecteur
-  (`app/ocr/scanned.py`, `app/ocr/describe.py`), après la lecture du texte et des tableaux. Le **moteur est celui de la
-  collection** : `local` envoie les régions au pod [`vision`](../vision/README.md) (Florence-2, en anglais : traduit en
-  français par le modèle de chat du pipeline), `openai` envoie les mêmes régions au même pod avec le `model` du hub choisi par la
-  collection (sinon le premier qui lit les images) : le pod les montre à ce modèle par le proxy LLM du backend, qui
-  enregistre la consommation. Dans le
+  (`app/ocr/scanned.py`, `app/ocr/describe.py`), après la lecture du texte et des tableaux. Les régions partent au service
+  `Vlm` de Maboulangerie (tâche `image`, `app/ocr/maboulangerie.py`), qui les décrit en français (`MABOULANGERIE_VLM_LANGUAGE`)
+  avec **son** modèle : le réglage `caption_engine` / `caption_model` de la collection n'a plus d'effet. Dans le
   markdown : un bloc `[Image : <description>]` à la place de l'image dans l'ordre de lecture, et la description au bout du
   marqueur d'un tableau (`[Tableau … — 12 lignes — <description>]`). Elle est aussi gardée dans `caption` du registre des
-  régions, avec le modèle dans `caption_model`. Le moteur et le modèle sont dans l'empreinte de l'extraction : un fichier
-  déjà extrait n'est pas redécrit quand on change de moteur. **Une description qui échoue ne fait jamais échouer la page** :
-  pod arrêté, réponse inattendue, `CAPTION_STAGE_TIMEOUT_SECONDS` dépassé, aucun modèle du hub qui lit les images - la page
-  est gardée sans elle. Sans pod déployé (`VISION_POD_ENABLED=false`, le défaut du code), rien n'est décrit, quel que soit le moteur.
-- **Le repli** : une page que les pods ne lisent pas (pod arrêté ou en erreur, réponse inattendue, aucune région, rien de
-  lu, `OCR_STAGE_TIMEOUT_SECONDS` dépassé) retombe sur liteparse + Tesseract pour cette page seulement ; c'est dans les
-  logs de la tâche (niveau `WARNING`) et le fichier continue. Il échoue seulement si ce repli échoue aussi.
+  régions, avec le modèle dans `caption_model`. L'empreinte de l'extraction compte la langue et les plafonds. **Une
+  description qui échoue ne fait jamais échouer la page** : service injoignable, réponse inattendue,
+  `CAPTION_STAGE_TIMEOUT_SECONDS` dépassé - la page est gardée sans elle (c'est le seul cas où quelque chose manque sans
+  que le fichier échoue). Avec `CAPTION_ENABLED=false` (le défaut du code), rien n'est décrit.
+- **Pas de repli** : une page que Maboulangerie ne lit pas (service injoignable ou en erreur, réponse inattendue,
+  `OCR_STAGE_TIMEOUT_SECONDS` dépassé) fait échouer l'extraction du fichier (`ScannedPagesNotRead`), qui se rejoue ; c'est
+  dans les logs de la tâche (niveau `WARNING`). Une page vraiment vide (aucune région, rien de lu) est gardée sans texte.
 - **Le nettoyage** : les images d'une plage sont supprimées de S3 à la fin, quelle que soit l'issue (révocation comprise) ;
   seules les siennes, car les plages d'un long PDF tournent en même temps.
 - **Le layout est gardé en base** (#409) : `read_scanned_pages` garde le `PageLayout` de chaque page lue par les pods et

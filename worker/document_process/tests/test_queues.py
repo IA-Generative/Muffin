@@ -81,7 +81,6 @@ def test_the_ocr_pods_have_their_own_queues_that_the_backend_never_sends_to():
 
     assert _queue_of(routing.LAYOUT_PAGE_TASK) == settings.LAYOUT_QUEUE_NAME == "document_layout"
     assert _queue_of(routing.TABLE_REGIONS_TASK) == settings.TABLE_QUEUE_NAME == "document_table"
-    assert _queue_of(routing.DESCRIBE_REGIONS_TASK) == settings.VISION_QUEUE_NAME == "document_vision"
 
 
 def test_the_ocr_queues_are_declared_so_this_worker_can_send_to_them():
@@ -89,7 +88,6 @@ def test_the_ocr_queues_are_declared_so_this_worker_can_send_to_them():
     assert {
         settings.LAYOUT_QUEUE_NAME,
         settings.TABLE_QUEUE_NAME,
-        settings.VISION_QUEUE_NAME,
     } <= declared
 
 
