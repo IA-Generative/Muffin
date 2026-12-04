@@ -10,6 +10,15 @@ class GroupSyncIn(BaseModel):
     description: str = ""
     # Keycloak subjects. The members the other system could not tie to one are left out by the worker.
     member_ids: list[str] = Field(default_factory=list)
+    # The Keycloak subject of the person who owns the group in the other system, if they are known here.
+    owner_id: str | None = None
+    # The group it sits in, in the other system: it is linked to it as soon as that one is copied.
+    parent_external_id: str | None = None
+    # The members the other system could not tie to a subject but knows by email: invited, never looked up, so they
+    # join the group when they sign in, like a collection share.
+    pending_emails: list[str] = Field(default_factory=list)
+    # What the other system has of the group, kept whole.
+    external_data: dict = Field(default_factory=dict)
 
 
 class GroupSyncOut(BaseModel):
@@ -17,6 +26,7 @@ class GroupSyncOut(BaseModel):
     created: bool
     members_added: int
     members_removed: int
+    pending_members: int = 0
 
 
 class GroupCreate(BaseModel):
