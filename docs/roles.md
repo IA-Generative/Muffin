@@ -26,3 +26,14 @@ son propre rôle.
 
 - `GET /api/roles/users` : les personnes connues et leur rôle (administrateurs seulement).
 - `PUT /api/roles/users/{user_id}` avec `{"role": "admin" | "user"}` : donner un rôle (administrateurs seulement).
+
+## Groupes dans des groupes
+
+Un groupe peut avoir un parent (`groups.parent_id`). Un partage fait avec un groupe atteint aussi les membres des
+groupes qui sont dessous : les gens de « Direction > Finance » voient ce qui est partagé avec « Direction ». Dans
+l'autre sens rien n'est hérité.
+
+- Le parent doit être un groupe que l'on gère, et ne peut pas être le groupe lui-même ni un groupe qui est dessous.
+- `PATCH /api/groups/{id}` avec `{"parent_id": null}` sort le groupe de son parent. Supprimer le parent détache ses
+  groupes, ils ne sont pas supprimés.
+- La synchronisation d'Open WebUI renseignera `parent_id` des groupes copiés (PR de synchro).

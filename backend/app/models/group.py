@@ -42,6 +42,11 @@ class Group(UUIDMixin, TimestampMixin, Base):
     # Keycloak subject of the person who made it and manages it (#455). None for a group copied from another
     # system: nobody owns it, only the synchronisation changes it.
     owner_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    # The group this one sits in. A share to a group reaches the members of the groups under it too (the people of
+    # "Direction > Finance" see what is shared with "Direction"), the other way round nothing is inherited.
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("groups.id", ondelete="SET NULL"), index=True, nullable=True
+    )
 
 
 class MemberStatus(enum.StrEnum):
