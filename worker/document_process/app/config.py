@@ -26,7 +26,6 @@ class WorkerSettings(BaseSettings):
     # Extraction of the scanned pages by layout analysis, one pod per model (see app/ocr/). Worker-only
     # queues: unlike the ones above, the backend never sends to them.
     LAYOUT_QUEUE_NAME: str = "document_layout"
-    OCR_QUEUE_NAME: str = "document_ocr"
     TABLE_QUEUE_NAME: str = "document_table"
     VISION_QUEUE_NAME: str = "document_vision"
 
@@ -43,9 +42,7 @@ class WorkerSettings(BaseSettings):
     OCR_LANGUAGE: str = "fra"
     # What reads a scanned page: "tesseract" (liteparse's own OCR, the default) or "layout" (the OCR pods).
     OCR_ENGINE: Literal["tesseract", "layout"] = "tesseract"
-    # Who reads the text of the regions of a scanned page (OCR_ENGINE=layout): the ocr pod ("pod") or the OCR service of
-    # Maboulangerie ("maboulangerie", app/ocr/maboulangerie.py). The layout and the tables stay with their pods.
-    OCR_READER: Literal["pod", "maboulangerie"] = "pod"
+    # With OCR_ENGINE=layout the text of the regions is read by Maboulangerie's OCR service (app/ocr/maboulangerie.py).
     # Maboulangerie's API, and the key of a client (mbc_..., not a worker's mbk_...). The service and the task that read
     # a page: the OCR is one service with a task for each step.
     MABOULANGERIE_URL: str = ""

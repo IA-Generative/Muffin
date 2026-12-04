@@ -103,15 +103,13 @@ services:
       context: ./worker/document_process
       dockerfile: Dockerfile
     environment: &document-process-env
-      # The scanned pages are read by the OCR pods below (#403), with Tesseract as the fallback of a page they cannot
-      # read. Shared by the three services of this image through this anchor, which they must: the chunking and the
-      # summary run in the enrichment one and fingerprint the extraction they follow (app/reuse.py).
+      # The scanned pages are read through Maboulangerie (#403), with no fallback. Shared by the three services of this
+      # image through this anchor, which they must: the chunking and the summary run in the enrichment one and
+      # fingerprint the extraction they follow (app/reuse.py).
       OCR_ENGINE: layout
       # The tables are read as tables by the worker-ocr-table service (#410), not as text. Same in the three services.
       OCR_READ_TABLES_AS_TEXT: "false"
-      # The text of the scanned pages is read by the ocr pod, or by Maboulangerie's OCR service (pod | maboulangerie).
-      # Same in the three services. Maboulangerie needs its URL and a client key (mbc_...).
-      OCR_READER: ${OCR_READER:-pod}
+      # The text of the scanned pages is read by Maboulangerie's OCR service: its URL and a client key (mbc_...).
       MABOULANGERIE_URL: ${MABOULANGERIE_URL:-}
       MABOULANGERIE_CLIENT_API_KEY: ${MABOULANGERIE_CLIENT_API_KEY:-}
       # The images and tables are described by the worker-ocr-vision service (#411) when a collection chose the local engine.
@@ -155,13 +153,12 @@ services:
     depends_on: *document-process-depends-on
     restart: unless-stopped
 
-  # The OCR pods of the scanned pages (#403): one service, one image per model, started with the rest since the
-  # extraction worker sends them the scanned pages (OCR_ENGINE: layout above). To go without them, and read the
-  # scanned pages with Tesseract only, set OCR_ENGINE: tesseract above and stop these two services.
-  # Each loads its model once per process (about 1 GB): -c is how many pages it reads at once.
-  worker-ocr-layout:
+  # The scanned pages (#403): the layout of a page is asked of Maboulangerie by this light worker (worker/maboulangerie),
+  # and the text of its regions by the extraction worker itself. There is no fallback: a page Maboulangerie does not
+  # read fails the file. Both need Maboulangerie's URL and a client key (mbc_...) - the worker also needs the S3 bucket.
+  worker-maboulangerie:
     build:
-      context: ./worker/layout
+      context: ./worker/maboulangerie
       dockerfile: Dockerfile
     environment: &ocr-pod-env
       REDIS_URL: redis://redis:6379/0
@@ -169,34 +166,13 @@ services:
       AWS_ACCESS_KEY_ID: rustfsadmin
       AWS_SECRET_ACCESS_KEY: rustfsadmin
       AWS_BUCKET: muffin-documents
+      MABOULANGERIE_URL: ${MABOULANGERIE_URL:-}
+      MABOULANGERIE_CLIENT_API_KEY: ${MABOULANGERIE_CLIENT_API_KEY:-}
     depends_on: &ocr-pod-depends-on
       redis:
         condition: service_healthy
       rustfs:
         condition: service_healthy
-    restart: unless-stopped
-
-  # The light worker that answers the layout task by calling Maboulangerie (worker/maboulangerie), in place of the
-  # layout pod: it consumes the same queue, so only one of the two may run (`--profile maboulangerie` and
-  # `--scale worker-ocr-layout=0`). It needs Maboulangerie's URL, a client key (mbc_...) and the same S3 bucket.
-  worker-maboulangerie:
-    profiles: [maboulangerie]
-    build:
-      context: ./worker/maboulangerie
-      dockerfile: Dockerfile
-    environment:
-      <<: *ocr-pod-env
-      MABOULANGERIE_URL: ${MABOULANGERIE_URL:-}
-      MABOULANGERIE_CLIENT_API_KEY: ${MABOULANGERIE_CLIENT_API_KEY:-}
-    depends_on: *ocr-pod-depends-on
-    restart: unless-stopped
-
-  worker-ocr:
-    build:
-      context: ./worker/ocr
-      dockerfile: Dockerfile
-    environment: *ocr-pod-env
-    depends_on: *ocr-pod-depends-on
     restart: unless-stopped
 
   # The tables of the scanned pages (#410): their structure (SLANet_plus) and the text of their cells.

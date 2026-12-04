@@ -69,15 +69,6 @@ def test_pages_are_rendered_at_the_ocr_dpi_and_only_those(lite, monkeypatch):
     lite[0].close.assert_called_once()
 
 
-def test_the_fallback_reads_the_given_pages_with_tesseract_even_with_the_ocr_pods(lite, monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
-    parsing.tesseract_pages(b"pdf", [3, 4, 9])
-    options = lite[0].options
-    assert options["ocr_enabled"] is True and options["target_pages"] == "3-4,9"
-    assert options["include_complexity"] is False
-    lite[0].close.assert_called_once()
-
-
 # --- the fingerprint (#300) ---
 
 

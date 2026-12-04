@@ -54,9 +54,8 @@ celery_app.conf.update(
             settings.IMPORT_QUEUE_NAME,
             settings.REBUILD_QUEUE_NAME,
             settings.LEGACY_QUEUE_NAME,
-            # The OCR pods' (app/ocr/): this worker only sends to them.
+            # The layout's, the tables' and the vision's (app/ocr/): this worker only sends to them.
             settings.LAYOUT_QUEUE_NAME,
-            settings.OCR_QUEUE_NAME,
             settings.TABLE_QUEUE_NAME,
             settings.VISION_QUEUE_NAME,
         )

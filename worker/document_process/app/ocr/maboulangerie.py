@@ -1,4 +1,4 @@
-"""The text of a scanned page read by Maboulangerie's OCR service, in place of the ocr pod (OCR_READER=maboulangerie).
+"""The text of a scanned page read by Maboulangerie's OCR service, the only reader of the text.
 
 The pod reads the regions the layout found and answers lines and words. Maboulangerie's task reads the whole image
 and answers boxes with their text, relative to the image. `MaboulangerieOcr` sends the page to it and gives back an
@@ -111,7 +111,7 @@ class OcrJob:
 
 class MaboulangerieOcr:
     """Sends the pages to Maboulangerie. The client is made on the first page, so that nothing is needed (URL, key)
-    while OCR_READER is "pod"."""
+    until a page is read."""
 
     def __init__(self, client: Any = None) -> None:
         self._client = client

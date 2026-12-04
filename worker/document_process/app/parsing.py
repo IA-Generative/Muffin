@@ -95,12 +95,3 @@ def render_pages(data: bytes, page_numbers: list[int]) -> dict[int, tuple[bytes,
         return {s.page_num: (s.image_bytes, s.width, s.height) for s in parser.parse(data).screenshots}
     finally:
         parser.close()
-
-
-def tesseract_pages(data: bytes, page_numbers: list[int]) -> ParseResult:
-    """The given pages read by liteparse's own OCR - the page that the OCR pods could not read."""
-    parser = _make_parser(ocr_enabled=True, include_complexity=False, target_pages=_page_list(page_numbers))
-    try:
-        return parser.parse(data)
-    finally:
-        parser.close()

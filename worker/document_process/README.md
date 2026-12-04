@@ -197,16 +197,12 @@ pour une adresse) dit où est un passage : les intervalles de caractères à sur
 
 ## Pages scannées par analyse de layout (#403)
 
-Chantier en cours : lire une page scannée région par région (layout, puis OCR, puis tableaux) au lieu de la confier
-d'un bloc à Tesseract. **Un pod et une image Docker par modèle** : `layout`, `ocr`, `table` et `vision`, chacun avec
-sa queue Celery. Le pod d'extraction garde liteparse et orchestre ; il envoie les tâches des autres par leur nom
-(`app/ocr/routing.py`) sans consommer leurs queues.
-
-Les pods : [`worker/layout`](../layout/README.md) (régions et ordre de lecture, PP-DocLayoutV3) et
-[`worker/ocr`](../ocr/README.md) (texte des régions, PP-OCRv5 mobile) - les modèles sont les exports **ONNX officiels**
-de PaddlePaddle, lancés par ONNX Runtime. Les
-autres pods : [`worker/table`](../table/README.md) (tableaux) et [`worker/vision`](../vision/README.md) (descriptions,
-Florence-2 base).
+Lire une page scannée région par région (layout, puis OCR, puis tableaux) au lieu de la confier d'un bloc à Tesseract.
+**Le layout et le texte viennent de Maboulangerie** : le pod d'extraction garde liteparse et orchestre, il envoie le
+layout par une tâche Celery (`app/ocr/routing.py`) que le worker léger [`worker/maboulangerie`](../maboulangerie/README.md)
+confie à Maboulangerie, et il envoie lui-même le texte à son service OCR. Les tableaux et les descriptions restent à des
+pods avec leur modèle et leur queue : [`worker/table`](../table/README.md) et [`worker/vision`](../vision/README.md)
+(Florence-2 base). Le pod d'extraction n'en consomme aucune queue.
 
 ## L'orchestration (#408)
 
@@ -219,16 +215,15 @@ page (`include_complexity`), si elle a besoin d'un OCR. `app/ocr/scanned.py` (`r
   titre à peu de texte) ; une page blanche n'est pas envoyée.
 - **L'image** de la page à `OCR_PAGE_DPI` : la capture que liteparse a déjà faite si elle est assez nette, sinon la page
   est rendue à nouveau. Elle passe par S3 (`ocr-pages/{document}/page-{n}.png`).
-- **L'enchaînement** : `layout_page`, puis `ocr_regions` avec les régions du layout, `OCR_PAGE_WINDOW` pages à la fois. La
+- **L'enchaînement** : `layout_page`, puis le texte des régions avec leur layout (envoyé à Maboulangerie), `OCR_PAGE_WINDOW` pages à la fois. La
   tâche **attend en interrogeant l'état des résultats** (pas de `get()` bloquant) ; entre deux interrogations elle regarde si
   elle a été révoquée (#326) et, si oui, révoque ce qu'elle a envoyé. Son emplacement dans le pod d'extraction est occupé
   pendant ce temps.
-- **Le lecteur du texte** (`OCR_READER`) : `pod` (défaut) envoie les régions au pod `ocr`. Avec `maboulangerie`, la page
-  entière est lue par la tâche OCR de Maboulangerie (`app/ocr/maboulangerie.py`, client de `maboulangerie-sdk`, réglages
+- **Le lecteur du texte** : la page entière est lue par la tâche OCR de Maboulangerie (`app/ocr/maboulangerie.py`, client de `maboulangerie-sdk`, réglages
   `MABOULANGERIE_*`) : elle rend des boîtes de texte relatives à l'image, que l'on rattache à la plus petite région de
   texte du layout qui les contient ; celles qui tombent dans une région qui n'est pas du texte sont écartées, comme le pod
   les masque. Elle ne rend pas les mots, seulement les lignes. Maboulangerie ne peut pas annuler une tâche : une page
-  révoquée la laisse finir. **Pas de repli sur Tesseract** avec ce lecteur : une page que Maboulangerie ne lit pas (injoignable, tâche en échec, trop lente) fait échouer l'extraction du fichier avec `ScannedPagesNotRead`, qui se rejoue ; une page vraiment vide (aucune région, aucun texte lu) est gardée sans texte.
+  révoquée la laisse finir. **Pas de repli sur Tesseract** : une page que Maboulangerie ne lit pas (injoignable, tâche en échec, trop lente) fait échouer l'extraction du fichier avec `ScannedPagesNotRead`, qui se rejoue ; une page vraiment vide (aucune région, aucun texte lu) est gardée sans texte.
 - **Le markdown** (`app/ocr/assemble.py`) : titres (`#` pour le titre du document, `##` pour une section), paragraphes,
   listes ; ni image, ni formule, ni sigle, ni en-tête, ni pied de page, ni numéro. Les lignes sont des `TextItem` de
   liteparse, dans l'ordre du markdown, donc `build_text_boxes` les y retrouve toutes (`char_start`/`char_end`) et le
@@ -279,16 +274,16 @@ page (`include_complexity`), si elle a besoin d'un OCR. `app/ocr/scanned.py` (`r
   régions et des pages scannées ; avec `tesseract`, elle est exactement ce qu'elle était.
 
 **Activé par défaut là où Muffin est déployé** : `OCR_ENGINE: layout` dans `helm/values/common-values.yaml` et dans
-`docker-compose.yaml` (où les pods `worker-ocr-layout` et `worker-ocr` démarrent avec le reste), alors que le **défaut du
+`docker-compose.yaml` (où `worker-maboulangerie` démarre avec le reste), alors que le **défaut du
 code reste `tesseract`** - un déploiement qui ne configure rien ne change pas. Le réglage doit être **le même dans les trois
 pods de cette image** (extraction, enrichissement, reconstruction d'index) : le découpage et le résumé tournent dans le pod
 d'enrichissement et calculent leur empreinte (#300) à partir de celle de l'extraction ; un pod en désaccord casse la
-réutilisation des résultats d'un même fichier, sans erreur (`tests/test_ocr_engine_deployed.py` le vérifie). Les pods
-`ocr_layout` et `ocr` sont montés par KEDA quand leur queue se remplit. Pour revenir à Tesseract : `OCR_ENGINE: tesseract`
-dans les trois, et les pods n'ont plus rien à faire.
+réutilisation des résultats d'un même fichier, sans erreur (`tests/test_ocr_engine_deployed.py` le vérifie). Le worker
+`maboulangerie` est monté par KEDA quand sa queue se remplit. Pour lire les pages avec liteparse seul : `OCR_ENGINE: tesseract`
+dans les trois pods.
 
-Si les pods ne répondent pas (absents, ou KEDA qui monte depuis zéro), une page attend `OCR_STAGE_TIMEOUT_SECONDS` (15 min)
-avant de retomber sur Tesseract : le repli est correct mais lent. Voir les lignes `WARNING` de la tâche.
+Si le worker ne répond pas (absent, ou KEDA qui monte depuis zéro), une page attend `OCR_STAGE_TIMEOUT_SECONDS` (15 min)
+puis le fichier échoue : il n'y a pas de repli. Voir les lignes `WARNING` de la tâche.
 
 Ce que le socle (#405) pose, dans `app/ocr/` :
 
