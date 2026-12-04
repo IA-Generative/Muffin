@@ -8,8 +8,8 @@ import pytest
 from app import parsing, reuse
 from app.config import settings
 from app.ocr import maboulangerie, scanned
-from app.ocr.contracts import Box, PageLayout, PageText, Region, RegionType
-from app.ocr.maboulangerie import MaboulangerieOcr, OcrJob, to_page_text
+from app.ocr.contracts import Box, PageDescriptions, PageLayout, PageText, Region, RegionType
+from app.ocr.maboulangerie import MaboulangerieOcr, MaboulangerieVision, OcrJob, VisionJob, to_page_text
 from tests.test_ocr_scanned import (
     Clock,
     FakeApp,
@@ -318,3 +318,56 @@ def test_the_reader_tells_a_blank_page_from_a_page_that_broke():
     reader = _reader(FakeApp(layout=_layout_with_distinct_boxes), ocr)
     reader.read("doc-1", _pages(1), _images(1))
     assert reader.empty == set()
+
+
+# --- the Vlm service describes the images and tables ---
+
+
+def _to_describe():
+    box = {"x_min": 0.1, "y_min": 0.2, "x_max": 0.6, "y_max": 0.5}
+    return [{"id": 2, "box": box, "kind": "image"}, {"id": 5, "box": box, "kind": "table"}]
+
+
+def test_the_regions_are_sent_to_the_vlm_service_as_boxes_with_the_language(monkeypatch):
+    monkeypatch.setattr(settings, "MABOULANGERIE_VLM_LANGUAGE", "French")
+    client = FakeClient()
+    job = MaboulangerieVision(client).send("doc-1", 3, "ocr-pages/doc-1/page-3.png", _to_describe())
+
+    ((service, task, input, params),) = client.created
+    assert (service, task) == ("Vlm", "image")
+    assert input["s3_key"] == "ocr-pages/doc-1/page-3.png"
+    # No label: the service reads every box that has none, images and tables alike.
+    assert input["bboxes"][0] == {"x": 0.1, "y": 0.2, "width": pytest.approx(0.5), "height": pytest.approx(0.3)}
+    assert params == {"language": "French"}
+    assert isinstance(job, VisionJob)
+
+
+def test_a_vision_job_gives_one_description_per_region_by_its_id():
+    output = {
+        "s3_key": "k",
+        "model": "qwen-vl",
+        "results": [{"index": 0, "description": " Un histogramme. "}, {"index": 1, "description": "Les ventes."}],
+        "failed": [],
+    }
+    job = VisionJob(FakeClient(output=output), SimpleNamespace(id="t-1"), "doc-1", 3, _to_describe())
+    assert job.ready() and job.successful()
+    page = PageDescriptions.model_validate(job.result)
+    assert [(d.id, d.text) for d in page.descriptions] == [(2, "Un histogramme."), (5, "Les ventes.")]
+    assert page.model_version == "qwen-vl" and page.usage.model == "qwen-vl"
+
+
+def test_a_region_the_service_did_not_describe_is_absent():
+    output = {
+        "results": [{"index": 1, "description": "Les ventes."}, {"index": 0, "description": "  "}],
+        "failed": [{"index": 0}],
+    }
+    job = VisionJob(FakeClient(output=output), SimpleNamespace(id="t-1"), "doc-1", 3, _to_describe())
+    assert job.ready()
+    assert [d["id"] for d in job.result["descriptions"]] == [5]
+
+
+def test_a_vlm_task_that_failed_gives_an_error():
+    job = VisionJob(
+        FakeClient(status="failed", error="no model"), SimpleNamespace(id="t-1"), "doc-1", 3, _to_describe()
+    )
+    assert job.ready() and not job.successful() and job.result == "no model"

@@ -68,7 +68,7 @@ Chaque transcription ou lecture écrit **une ligne de consommation** (`kind = au
 
 ## Le pod `worker/tts` (Kitten TTS 2, facultatif)
 
-Un pod qui expose lui-même la route `POST /v1/audio/speech`, modelé sur `worker/vision` (poids épinglés et vérifiés par SHA-256 à la construction de l'image, rien téléchargé à l'exécution, pas de secret, utilisateur non privilégié, **désactivé par défaut**). Muffin n'a **aucun code spécifique** : on donne son adresse interne comme adresse du service de lecture (`http://worker-tts:8080/v1`), un modèle (`kitten-tts-2`) et une voix (`French`). Il rend `wav`, `flac`, `mp3` et `pcm` (**choisir `mp3`** dans l'administration, pas `opus` ni `aac`). Détails, dimensionnement et variables : `worker/tts/README.md`.
+Un pod qui expose lui-même la route `POST /v1/audio/speech`, modelé sur l'ancien pod `worker/vision` (supprimé) (poids épinglés et vérifiés par SHA-256 à la construction de l'image, rien téléchargé à l'exécution, pas de secret, utilisateur non privilégié, **désactivé par défaut**). Muffin n'a **aucun code spécifique** : on donne son adresse interne comme adresse du service de lecture (`http://worker-tts:8080/v1`), un modèle (`kitten-tts-2`) et une voix (`French`). Il rend `wav`, `flac`, `mp3` et `pcm` (**choisir `mp3`** dans l'administration, pas `opus` ni `aac`). Détails, dimensionnement et variables : `worker/tts/README.md`.
 
 **Ni la construction ni la publication de l'image ne sont branchées sur la CI/CD** (`ci.yml`, `cd.yml`) : seuls le lint et les tests du pod le sont. Publier l'image, c'est **distribuer les poids** : à ne faire qu'une fois la licence ci-dessous validée.
 

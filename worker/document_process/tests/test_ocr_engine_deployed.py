@@ -29,10 +29,10 @@ def test_every_pod_of_the_chart_reads_the_scanned_pages_the_same_way(chart):
     assert set(engines.values()) == {"layout"}, engines
 
 
-def test_every_pod_of_the_chart_and_compose_tells_the_vision_pod_is_there(chart, compose):
-    """Part of the fingerprint (who describes the images), and what decides whether the local engine asks the pod."""
-    values = {pod: chart[pod]["env"].get("VISION_POD_ENABLED") for pod in PODS}
-    values |= {name: compose[name]["environment"].get("VISION_POD_ENABLED") for name in SERVICES}
+def test_every_pod_of_the_chart_and_compose_says_the_images_are_described(chart, compose):
+    """Part of the fingerprint (are the images described), and what decides whether Maboulangerie is asked."""
+    values = {pod: chart[pod]["env"].get("CAPTION_ENABLED") for pod in PODS}
+    values |= {name: compose[name]["environment"].get("CAPTION_ENABLED") for name in SERVICES}
     assert set(values.values()) == {"true"}, values
 
 
@@ -42,21 +42,15 @@ def test_every_pod_of_the_chart_reads_the_tables_the_same_way(chart):
     assert set(values.values()) == {"false"}, values
 
 
-def test_the_chart_runs_the_pods_that_engine_sends_pages_to(chart):
-    """OCR_ENGINE=layout with no pod to send to would make every scanned page wait for its timeout."""
-    for pod, queue in (
-        ("maboulangerie", "document_layout"),
-        ("maboulangerie", "document_table"),
-        ("ocr_vision", "document_vision"),
-    ):
-        # The light worker has no args: its image starts it on the queue.
-        assert pod == "maboulangerie" or queue in chart[pod]["args"], pod
-        autoscaler = chart[pod]["kedaAutoscaler"]
-        assert autoscaler["enabled"] is True and queue in autoscaler["queues"], pod
+def test_the_chart_runs_the_worker_that_engine_sends_pages_to(chart):
+    """OCR_ENGINE=layout with no worker to send to would make every scanned page wait for its timeout."""
+    autoscaler = chart["maboulangerie"]["kedaAutoscaler"]
+    assert autoscaler["enabled"] is True
+    assert {"document_layout", "document_table"} <= set(autoscaler["queues"])
 
 
 def test_the_chart_has_no_pod_that_reads_the_text_any_more(chart):
-    assert not {"ocr", "ocr_layout", "ocr_table"} & set(chart)
+    assert not {"ocr", "ocr_layout", "ocr_table", "ocr_vision"} & set(chart)
 
 
 def test_every_pod_of_the_chart_can_reach_maboulangerie(chart):
@@ -76,11 +70,11 @@ def test_every_service_of_the_compose_file_reads_the_tables_the_same_way(compose
 
 
 def test_the_compose_file_has_no_pod_that_reads_the_text_any_more(compose):
-    assert not {"worker-ocr", "worker-ocr-layout", "worker-ocr-table"} & set(compose)
+    assert not {"worker-ocr", "worker-ocr-layout", "worker-ocr-table", "worker-ocr-vision"} & set(compose)
 
 
-def test_the_compose_file_starts_the_ocr_pods_with_everything_else(compose):
-    for name in ("worker-maboulangerie", "worker-ocr-vision"):
+def test_the_compose_file_starts_the_maboulangerie_worker_with_everything_else(compose):
+    for name in ("worker-maboulangerie",):
         assert "profiles" not in compose[name], f"{name} would not start with `docker compose up`"
         assert "redis" in compose[name]["depends_on"] and "rustfs" in compose[name]["depends_on"]
 
@@ -91,4 +85,4 @@ def test_the_code_default_stays_the_one_that_changes_nothing():
 
     assert WorkerSettings.model_fields["OCR_ENGINE"].default == "tesseract"
     assert WorkerSettings.model_fields["OCR_READ_TABLES_AS_TEXT"].default is True
-    assert WorkerSettings.model_fields["VISION_POD_ENABLED"].default is False
+    assert WorkerSettings.model_fields["CAPTION_ENABLED"].default is False

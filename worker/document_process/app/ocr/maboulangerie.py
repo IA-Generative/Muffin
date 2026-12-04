@@ -10,12 +10,22 @@ header) are dropped, as the pod masks them.
 The client is the one of maboulangerie-sdk. The service and the task are settings (MABOULANGERIE_OCR_SERVICE and
 MABOULANGERIE_OCR_TASK): the OCR will be one service with a task for each step."""
 
+import time
 from typing import Any
 
 from loguru import logger
 
 from app.config import settings
-from app.ocr.contracts import Box, OcrLine, PageText, Region, RegionText
+from app.ocr.contracts import (
+    Box,
+    DescribeUsage,
+    OcrLine,
+    PageDescriptions,
+    PageText,
+    Region,
+    RegionDescription,
+    RegionText,
+)
 
 MODEL_VERSION = "maboulangerie"
 
@@ -61,12 +71,14 @@ def to_page_text(document_id: str, page_number: int, regions: list[dict], bboxes
     return PageText(document_id=document_id, page_number=page_number, regions=found, model_version=MODEL_VERSION)
 
 
-class OcrJob:
-    """One page sent to Maboulangerie, with the interface of the Celery result the reader polls."""
+class _Job:
+    """One task sent to Maboulangerie, with the interface of the Celery result the reader polls. What the task
+    answered becomes the contract the reader expects through `_convert`."""
 
     def __init__(self, client: Any, task: Any, document_id: str, page_number: int, regions: list[dict]) -> None:
         self._client, self._task = client, task
         self._document_id, self._page_number, self._regions = document_id, page_number, regions
+        self._started = time.monotonic()
         self._value: dict | None = None
         self._error: str | None = None
 
@@ -86,10 +98,7 @@ class OcrJob:
             self._error = self._task.error or "the task failed"
         else:
             try:
-                bboxes = (self._task.output or {})["bboxes"]
-                self._value = to_page_text(self._document_id, self._page_number, self._regions, bboxes).model_dump(
-                    mode="json"
-                )
+                self._value = self._convert(self._task.output or {})
             except (KeyError, TypeError, ValueError) as error:
                 self._error = f"unexpected output: {error!r}"
         return True
@@ -108,10 +117,31 @@ class OcrJob:
     def forget(self) -> None:
         pass
 
+    def _convert(self, output: dict) -> dict:
+        raise NotImplementedError
 
-class MaboulangerieOcr:
-    """Sends the pages to Maboulangerie. The client is made on the first page, so that nothing is needed (URL, key)
-    until a page is read."""
+
+class OcrJob(_Job):
+    """A page sent to the OCR service: its boxes become the PageText of the regions."""
+
+    def _convert(self, output: dict) -> dict:
+        return to_page_text(self._document_id, self._page_number, self._regions, output["bboxes"]).model_dump(
+            mode="json"
+        )
+
+
+class VisionJob(_Job):
+    """The regions sent to the Vlm service: its descriptions become the PageDescriptions of the page."""
+
+    def _convert(self, output: dict) -> dict:
+        return to_descriptions(
+            self._document_id, self._page_number, self._regions, output, time.monotonic() - self._started
+        ).model_dump(mode="json")
+
+
+class _Sender:
+    """Sends to Maboulangerie. The client is made on the first send, so that nothing is needed (URL, key) until a page
+    is read."""
 
     def __init__(self, client: Any = None) -> None:
         self._client = client
@@ -126,6 +156,10 @@ class MaboulangerieOcr:
             )
         return self._client
 
+
+class MaboulangerieOcr(_Sender):
+    """Sends the pages to Maboulangerie's OCR service."""
+
     def send(self, document_id: str, page_number: int, image_key: str, regions: list[dict]) -> OcrJob:
         client = self._get_client()
         task = client.run_task(
@@ -135,3 +169,52 @@ class MaboulangerieOcr:
             {"threshold": settings.MABOULANGERIE_OCR_MIN_SCORE},
         )
         return OcrJob(client, task, document_id, page_number, regions)
+
+
+class MaboulangerieVision(_Sender):
+    """Sends the images and tables of a page to Maboulangerie's Vlm service, to be described."""
+
+    def send(self, document_id: str, page_number: int, image_key: str, regions: list[dict]) -> VisionJob:
+        client = self._get_client()
+        task = client.run_task(
+            settings.MABOULANGERIE_VLM_SERVICE,
+            settings.MABOULANGERIE_VLM_TASK,
+            {"s3_key": image_key, "bboxes": [_vlm_bbox(region) for region in regions]},
+            {"language": settings.MABOULANGERIE_VLM_LANGUAGE},
+        )
+        return VisionJob(client, task, document_id, page_number, regions)
+
+
+def _vlm_bbox(region: dict) -> dict:
+    """A region to describe as a box of the Vlm service: relative to the image, with no label (it reads every box that
+    has none)."""
+    box = region["box"]
+    return {
+        "x": box["x_min"],
+        "y": box["y_min"],
+        "width": box["x_max"] - box["x_min"],
+        "height": box["y_max"] - box["y_min"],
+    }
+
+
+def to_descriptions(
+    document_id: str, page_number: int, regions: list[dict], output: dict, seconds: float
+) -> PageDescriptions:
+    """The PageDescriptions of what the Vlm service answered: one text per region (`index` is its place in the boxes
+    sent). A region it did not describe - in `failed`, or with an empty answer - is absent, as the pod left it."""
+    descriptions = []
+    for result in output["results"]:
+        text = str(result.get("description") or "").strip()
+        index = int(result["index"])
+        if text and 0 <= index < len(regions):
+            descriptions.append(RegionDescription(id=regions[index]["id"], text=text))
+    for failure in output.get("failed") or []:
+        logger.warning(f"Maboulangerie did not describe region {failure.get('index')} of page {page_number}: {failure}")
+    model = str(output.get("model") or MODEL_VERSION)
+    return PageDescriptions(
+        document_id=document_id,
+        page_number=page_number,
+        descriptions=descriptions,
+        model_version=model,
+        usage=DescribeUsage(model=model, seconds=round(seconds, 2)),
+    )

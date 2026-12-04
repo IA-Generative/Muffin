@@ -2,7 +2,7 @@
 
 Un pod **facultatif, désactivé par défaut** qui lit un texte à voix haute et l'expose par une **route compatible OpenAI** (`POST /v1/audio/speech`). Muffin n'a **aucun code spécifique** pour lui : dans *Administration → Voix → Lecture à voix haute*, on donne son adresse interne comme adresse du service (`http://worker-tts:8080/v1` en Compose, `http://muffin-tts:8080/v1` dans le chart), le modèle `kitten-tts-2` et la voix `French`. Voir `docs/voice.md`.
 
-Il est modelé sur `worker/vision` : **poids épinglés par révision et vérifiés par SHA-256 à la construction de l'image**, **rien n'est téléchargé à l'exécution** (`HF_HUB_OFFLINE=1`), aucun secret, utilisateur non privilégié, système de fichiers en lecture seule.
+Il est modelé sur l'ancien pod `worker/vision` (supprimé) : **poids épinglés par révision et vérifiés par SHA-256 à la construction de l'image**, **rien n'est téléchargé à l'exécution** (`HF_HUB_OFFLINE=1`), aucun secret, utilisateur non privilégié, système de fichiers en lecture seule.
 
 > ## ⚠️ Licence des poids — à valider avant tout déploiement
 >

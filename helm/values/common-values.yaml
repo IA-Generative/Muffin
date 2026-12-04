@@ -183,7 +183,7 @@ document_process:
     # content kept for the agent to read. Also part of the extraction's fingerprint - the same in every pod, like the
     # engine.
     OCR_READ_TABLES_AS_TEXT: "false"
-    VISION_POD_ENABLED: "true"
+    CAPTION_ENABLED: "true"
     BACKEND_API_URL: "http://muffin-backend:8000"
     AWS_ENDPOINT_URL: "https://s3.fr-par.scw.cloud"
     OCR_LANGUAGE: "fra"
@@ -249,7 +249,7 @@ document_enrichment:
     # content kept for the agent to read. Also part of the extraction's fingerprint - the same in every pod, like the
     # engine.
     OCR_READ_TABLES_AS_TEXT: "false"
-    VISION_POD_ENABLED: "true"
+    CAPTION_ENABLED: "true"
     BACKEND_API_URL: "http://muffin-backend:8000"
     AWS_ENDPOINT_URL: "https://s3.fr-par.scw.cloud"
 
@@ -257,7 +257,8 @@ document_enrichment:
 # (worker/maboulangerie): no model, nothing to load, it only waits for Maboulangerie's answer, so it runs
 # threads. The text of the regions is asked of Maboulangerie by the extraction worker itself (MABOULANGERIE_URL and MABOULANGERIE_CLIENT_API_KEY, in the
 # env of document_process, document_enrichment and index_rebuild). There is no fallback: a page Maboulangerie does not
-# read fails the file. The pod below (ocr_vision) still describes the images.
+# read fails the file. The images and tables are described by its Vlm
+# service (CAPTION_ENABLED, same in the three pods of document_process): no pod reads or describes anything here.
 maboulangerie:
   image:
     registry: "harbor.sdid.cpin.numerique-interieur.com"
@@ -299,63 +300,6 @@ maboulangerie:
     limits:
       cpu: "1"
       memory: "512Mi"
-
-# Celery worker - the descriptions of the images and tables of a scanned page (Florence-2 base, #411). About 2 GiB per
-# process, one page at a time: inference is the slowest step of the chain on CPU.
-ocr_vision:
-  image:
-    registry: "harbor.sdid.cpin.numerique-interieur.com"
-    repository: "{{ .Values.global.project }}/muffin-worker-ocr-vision"
-    pullPolicy: "Always"
-  serviceAccount:
-    enabled: true
-    create: true
-  # ScaledObject for ocr_vision (queue: document_vision): to zero when nothing is asked of it. Same reasoning as the
-  # other OCR pods: a page's task is short, but acks_late takes it off the list while it runs, so the cooldown is
-  # longer than the task's soft limit (300 s) before the last pod is stopped.
-  kedaAutoscaler:
-    enabled: true
-    minReplicaCount: 0
-    maxReplicaCount: 3
-    pollingInterval: 30
-    cooldownPeriod: 600
-    listLength: 10
-    queues:
-    - "document_vision"
-  # Probes disabled - see document_process above for rationale.
-  probes:
-    startupProbe: null
-    readinessProbe: null
-    livenessProbe: null
-  args:
-  - "celery"
-  - "-A"
-  - "app.celery_app"
-  - "worker"
-  - "--loglevel=info"
-  - "-Q"
-  - "document_vision"
-  - "-c"
-  - "1"
-  envFrom:
-  - secretRef:
-      name: "muffin-s3"
-  - secretRef:
-      name: "muffin-worker"
-  - secretRef:
-      name: "muffin-redis"
-  env:
-    AWS_ENDPOINT_URL: "https://s3.fr-par.scw.cloud"
-    TORCH_THREADS: "4"
-    # A model of the hub that reads images is asked through the backend (WORKER_API_KEY comes from muffin-worker).
-    BACKEND_API_URL: "http://muffin-backend:8000"
-  resources:
-    requests:
-      cpu: "4"
-      memory: "3Gi"
-    limits:
-      cpu: "4"
-      memory: "4Gi"
 
 # Celery worker - read-only SQL over the typed copies of tabular files (DuckDB, locked down, #432). Each query is
 # bounded to 512 MB (QUERY_MEMORY_LIMIT) plus its spill in /tmp, two at a time per pod.
@@ -489,7 +433,7 @@ index_rebuild:
     # content kept for the agent to read. Also part of the extraction's fingerprint - the same in every pod, like the
     # engine.
     OCR_READ_TABLES_AS_TEXT: "false"
-    VISION_POD_ENABLED: "true"
+    CAPTION_ENABLED: "true"
     BACKEND_API_URL: "http://muffin-backend:8000"
     AWS_ENDPOINT_URL: "https://s3.fr-par.scw.cloud"
 

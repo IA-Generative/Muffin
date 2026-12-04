@@ -6,8 +6,6 @@ from app.config import settings
 
 LAYOUT_PAGE_TASK = "app.tasks.layout_page"
 TABLE_REGIONS_TASK = "app.tasks.table_regions"
-# The vision pod (#411).
-DESCRIBE_REGIONS_TASK = "app.tasks.describe_regions"
 
 
 def ocr_task_queues() -> dict[str, str]:
@@ -15,5 +13,4 @@ def ocr_task_queues() -> dict[str, str]:
     return {
         LAYOUT_PAGE_TASK: settings.LAYOUT_QUEUE_NAME,
         TABLE_REGIONS_TASK: settings.TABLE_QUEUE_NAME,
-        DESCRIBE_REGIONS_TASK: settings.VISION_QUEUE_NAME,
     }
