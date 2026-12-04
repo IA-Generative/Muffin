@@ -15,6 +15,7 @@ class GroupSyncResult:
     created: bool
     members_added: int
     members_removed: int
+    pending_members: int = 0
 
 
 class GroupRepository:
@@ -52,21 +53,39 @@ class GroupRepository:
         return await self.db.scalar(select(Group).where(Group.source == source, Group.external_id == external_id))
 
     async def sync_external(
-        self, source: ResourceSource, external_id: str, name: str, description: str, member_ids: list[str]
+        self,
+        source: ResourceSource,
+        external_id: str,
+        name: str,
+        description: str,
+        member_ids: list[str],
+        *,
+        owner_id: str | None = None,
+        parent_external_id: str | None = None,
+        pending: dict[str, str] | None = None,
+        external_data: dict | None = None,
     ) -> GroupSyncResult:
         """Makes the copy of a group of the other system what that system has: created if it was not there,
-        renamed if it changed, and its members exactly `member_ids`."""
+        renamed if it changed, its members exactly `member_ids`, its invitations exactly `pending` (hash of an
+        email -> what to show of it), and under the copy of the group it sits in there once that one exists."""
         group = await self._get_external(source, external_id)
         created = group is None
         if group is None:
             group = Group(name=name, description=description, source=source, external_id=external_id)
             self.db.add(group)
-            await self.db.flush()
-        else:
-            group.name, group.description = name, description
+        group.name, group.description = name, description
+        group.owner_id = owner_id
+        group.external_data = external_data
+        group.external_parent_id = parent_external_id
+        await self.db.flush()
+        await self._link_parents(source, group, parent_external_id)
 
         wanted = set(member_ids)
-        current = set(await self.db.scalars(select(GroupMember.user_id).where(GroupMember.group_id == group.id)))
+        current = set(
+            await self.db.scalars(
+                select(GroupMember.user_id).where(GroupMember.group_id == group.id, GroupMember.user_id.is_not(None))
+            )
+        )
         removed = current - wanted
         added = wanted - current
         if removed:
@@ -74,8 +93,56 @@ class GroupRepository:
                 delete(GroupMember).where(GroupMember.group_id == group.id, GroupMember.user_id.in_(removed))
             )
         self.db.add_all(GroupMember(group_id=group.id, user_id=user_id) for user_id in sorted(added))
+        pending_count = await self._sync_pending(group.id, pending or {})
         await self.db.flush()
-        return GroupSyncResult(group, created, len(added), len(removed))
+        return GroupSyncResult(group, created, len(added), len(removed), pending_count)
+
+    async def _link_parents(self, source: ResourceSource, group: Group, parent_external_id: str | None) -> None:
+        """Puts the group under the copy of its parent, if that one exists (and does not sit under the group), and
+        the copies that were waiting for this group under it."""
+        parent = await self._get_external(source, parent_external_id) if parent_external_id else None
+        if parent is not None and group.id not in await self.ancestor_ids(parent.id):
+            group.parent_id = parent.id
+        else:
+            group.parent_id = None
+        await self.db.flush()
+        await self.db.execute(
+            update(Group)
+            .where(
+                Group.source == source,
+                Group.external_parent_id == group.external_id,
+                Group.id != group.id,
+                Group.id.not_in(await self.ancestor_ids(group.id)),
+            )
+            .values(parent_id=group.id)
+        )
+
+    async def _sync_pending(self, group_id: uuid.UUID, wanted: dict[str, str]) -> int:
+        """The invitations of the group are exactly `wanted`: the ones that are gone from the other system go too."""
+        current = set(
+            await self.db.scalars(
+                select(GroupMember.invited_identifier_hash).where(
+                    GroupMember.group_id == group_id, GroupMember.status == MemberStatus.PENDING
+                )
+            )
+        )
+        gone = current - wanted.keys()
+        if gone:
+            await self.db.execute(
+                delete(GroupMember).where(
+                    GroupMember.group_id == group_id,
+                    GroupMember.status == MemberStatus.PENDING,
+                    GroupMember.invited_identifier_hash.in_(gone),
+                )
+            )
+        self.db.add_all(
+            GroupMember(
+                group_id=group_id, status=MemberStatus.PENDING, invited_identifier_hash=hashed, display_hint=hint
+            )
+            for hashed, hint in sorted(wanted.items())
+            if hashed not in current
+        )
+        return len(wanted)
 
     async def external_ids(self, source: ResourceSource) -> list[str]:
         result = await self.db.scalars(

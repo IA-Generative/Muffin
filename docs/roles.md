@@ -36,4 +36,16 @@ l'autre sens rien n'est hérité.
 - Le parent doit être un groupe que l'on gère, et ne peut pas être le groupe lui-même ni un groupe qui est dessous.
 - `PATCH /api/groups/{id}` avec `{"parent_id": null}` sort le groupe de son parent. Supprimer le parent détache ses
   groupes, ils ne sont pas supprimés.
-- La synchronisation d'Open WebUI renseignera `parent_id` des groupes copiés (PR de synchro).
+
+## Groupes copiés d'Open WebUI
+
+La synchronisation copie chaque groupe d'Open WebUI en gardant tout ce qu'il a :
+
+- **Parent :** `parent_group_id` devient `parent_id` dès que le groupe parent est copié, quel que soit l'ordre ; une
+  boucle côté Open WebUI n'en fait pas une ici.
+- **Propriétaire :** son sujet Keycloak devient `owner_id`. Il voit le groupe mais ne le gère pas : une copie est en
+  lecture seule, seule la synchronisation la change (la reprise en main est prévue à la bascule).
+- **Membres :** ceux qui se sont connectés par Keycloak sont membres. Les autres (comptes locaux) sont invités par le
+  hachage de leur e-mail et rejoignent le groupe à leur première connexion, comme pour un partage.
+- **Le reste** (permissions, dates, métadonnées, identifiants des membres sans sujet) est gardé tel quel dans
+  `groups.external_data`.

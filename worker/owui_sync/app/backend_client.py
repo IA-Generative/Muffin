@@ -18,11 +18,13 @@ class BackendClient:
             timeout=60.0,
         )
 
-    def sync_group(self, source: str, external_id: str, name: str, description: str, member_ids: list[str]) -> dict:
+    def sync_group(
+        self, source: str, external_id: str, name: str, description: str, member_ids: list[str], **extra
+    ) -> dict:
         """Makes Muffin's copy of a group what the other system has (the copy is created if it is not there)."""
         response = self._client.put(
             f"/api/internal/groups/{source}/{external_id}",
-            json={"name": name, "description": description, "member_ids": member_ids},
+            json={"name": name, "description": description, "member_ids": member_ids, **extra},
         )
         response.raise_for_status()
         return response.json()

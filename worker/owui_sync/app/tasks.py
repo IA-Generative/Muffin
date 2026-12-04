@@ -10,7 +10,7 @@ from loguru import logger
 from app.backend_client import backend_client
 from app.celery_app import celery_app
 from app.config import settings
-from app.owui_client import OwuiClient, OwuiKnowledge
+from app.owui_client import OwuiClient, OwuiGroup, OwuiKnowledge
 from app.owui_vectors import OwuiVectors
 
 # A synchronisation is many small tasks (#453), so that a collection that fails or is slow never holds back the
@@ -51,23 +51,41 @@ def unit_task(name: str) -> Callable:
 
 @unit_task("app.tasks.sync_group")
 def sync_group(group_id: str) -> dict:
-    """Makes Muffin's copy of one Open WebUI group what Open WebUI has (#453): its name and its members.
+    """Makes Muffin's copy of one Open WebUI group what Open WebUI has (#453): its name, owner, parent and members.
 
     Muffin has no table of users - a person is their Keycloak subject - so there is no task per user: the members
     are tied to their subject here, from what they signed in with. A member who signed in some other way (a local
-    account) has none, and is left out - a share to the group could not reach them anyway."""
+    account) has none: they are invited by their email, and join the group when they sign in through Keycloak."""
     owui = OwuiClient()
     group = owui.group(group_id)
     members = list(owui.group_members(group_id))
     subjects = sorted({member.keycloak_sub for member in members if member.keycloak_sub})
-    unresolved = [member.email for member in members if not member.keycloak_sub]
-    if unresolved:
-        logger.warning(
-            "Group {}: {} member(s) without a Keycloak subject, left out: {}", group.name, len(unresolved), unresolved
-        )
-    result = backend_client.sync_group("owui", group.id, group.name, group.description or "", subjects)
-    logger.info("Group {} synchronised: {}", group.name, result)
+    unresolved = [member for member in members if not member.keycloak_sub]
+    emails = sorted({member.email for member in unresolved if member.email})
+    result = backend_client.sync_group(
+        "owui",
+        group.id,
+        group.name,
+        group.description or "",
+        subjects,
+        owner_id=_owner_subject(owui, group),
+        parent_external_id=group.parent_group_id,
+        pending_emails=emails,
+        external_data={**group.model_dump(mode="json"), "member_ids_without_subject": [m.id for m in unresolved]},
+    )
+    logger.info("Group {} synchronised: {} ({} invited by email)", group.name, result, len(emails))
     return {**result, "members_without_subject": len(unresolved)}
+
+
+def _owner_subject(owui: OwuiClient, group: OwuiGroup) -> str | None:
+    """The Keycloak subject of the person who owns the group in Open WebUI, if there is one and they have it."""
+    if not group.user_id:
+        return None
+    try:
+        return owui.user(group.user_id).keycloak_sub
+    except Exception:
+        logger.warning("Group {}: its owner {} cannot be read in Open WebUI", group.name, group.user_id)
+        return None
 
 
 # What a model's vectors are long, learnt once per model by embedding a word: it only changes with the model.
