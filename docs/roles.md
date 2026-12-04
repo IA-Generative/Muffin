@@ -50,8 +50,6 @@ La synchronisation copie chaque groupe d'Open WebUI en gardant tout ce qu'il a :
 - **Le reste** (permissions, dates, métadonnées, identifiants des membres sans sujet) est gardé tel quel dans
   `groups.external_data`.
 
-- La synchronisation d'Open WebUI renseignera `parent_id` des groupes copiés (PR de synchro).
-
 ## Les groupes du token Keycloak ne sont plus lus
 
 Les groupes d'une personne sont ceux que Muffin connaît (`group_members`, avec leurs groupes parents), jamais ceux de la
