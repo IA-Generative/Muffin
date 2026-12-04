@@ -1,0 +1,28 @@
+# Rôles
+
+Muffin connaît deux rôles : `admin` et `user`.
+
+- **`admin`** gère la plateforme : il voit et change tout (tous les groupes, toutes les collections, les réglages).
+- **`user`** utilise la plateforme et ce qu'on partage avec lui. C'est le rôle de quiconque n'a pas de ligne dans
+  `user_roles`.
+
+## D'où vient le rôle
+
+Un administrateur l'est de deux façons, la plus forte gagne :
+
+1. le rôle client `admin` (ou `realm-admin`) de Keycloak, lu dans le jeton ;
+2. une ligne `admin` dans la table `user_roles`, donnée depuis Muffin.
+
+Le rôle donné dans Muffin ajoute des administrateurs, il n'enlève jamais celui de Keycloak. Personne ne peut changer
+son propre rôle.
+
+## Tables
+
+- `roles` : le référentiel (`admin`, `user`), créé par la migration.
+- `user_roles` : `user_id` (sujet Keycloak), `role`, `granted_by`, `created_at`. Un utilisateur n'a pas de ligne.
+- `groups` / `group_members` : les groupes et leurs membres, voir `docs/collection-sharing.md`.
+
+## API
+
+- `GET /api/roles/users` : les personnes connues et leur rôle (administrateurs seulement).
+- `PUT /api/roles/users/{user_id}` avec `{"role": "admin" | "user"}` : donner un rôle (administrateurs seulement).

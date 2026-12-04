@@ -10,6 +10,7 @@ from app.core.security.claims import extract_identity
 from app.core.security.keycloak_client import keycloak_openid, session_store
 from app.db import get_db
 from app.repositories.group_repository import GroupRepository
+from app.repositories.role_repository import RoleRepository
 
 
 @dataclass
@@ -110,7 +111,11 @@ async def get_current_user(
     context: RequestContext = _identity_dependency,
     db: AsyncSession = _db_dependency,
 ) -> RequestContext:
-    """Who is asking, with the groups of their token plus the ones they are a member of in Muffin (#453) -
-    so that a share to either reaches them, and so does what snapshots `groups` (a run's `user_groups`)."""
+    """Who is asking: the groups of their token plus the ones they are a member of in Muffin (#453) - so that a
+    share to either reaches them, and so does what snapshots `groups` (a run's `user_groups`) - and an administrator
+    if Keycloak says so or Muffin made them one (user_roles)."""
     context.groups = list(dict.fromkeys([*context.groups, *await GroupRepository(db).group_ids_of(context.user_id)]))
+    if not context.is_admin and await RoleRepository(db).is_admin(context.user_id):
+        context.is_admin = True
+        context.roles = [*context.roles, "admin"]
     return context
