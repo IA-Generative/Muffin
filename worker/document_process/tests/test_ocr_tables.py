@@ -22,7 +22,7 @@ from app.ocr.contracts import (
     TableStructure,
 )
 from app.ocr.tables import column_headers, header_rows, render_page, to_html, to_markdown
-from tests.test_ocr_scanned import Clock, FakeApp, FakeResult, _images, _pages, _reader
+from tests.test_ocr_scanned import OCR_REGIONS_TASK, Clock, FakeApp, FakeResult, _images, _pages, _reader
 
 BOX = Box(x_min=0.1, y_min=0.1, x_max=0.5, y_max=0.2)
 
@@ -254,7 +254,7 @@ def test_the_tables_go_to_the_table_pod_and_the_text_to_the_text_pod_at_once():
 
     assert failed == []
     names = [name for name, _ in app.sent]
-    assert names == [routing.LAYOUT_PAGE_TASK, routing.OCR_REGIONS_TASK, routing.TABLE_REGIONS_TASK]
+    assert names == [routing.LAYOUT_PAGE_TASK, OCR_REGIONS_TASK, routing.TABLE_REGIONS_TASK]
     _, ocr_args = app.sent[1]
     _, table_args = app.sent[2]
     # The text pod gets every region - it masks the table itself; the table pod only the tables.
@@ -280,7 +280,7 @@ def test_a_page_without_table_does_not_wake_the_table_pod():
 
     app = FakeApp(layout=layout, text=text)
     read, _ = _reader(app).read("doc-1", _pages(1), _images(1))
-    assert [name for name, _ in app.sent] == [routing.LAYOUT_PAGE_TASK, routing.OCR_REGIONS_TASK]
+    assert [name for name, _ in app.sent] == [routing.LAYOUT_PAGE_TASK, OCR_REGIONS_TASK]
     assert read[1].tables == []
 
 

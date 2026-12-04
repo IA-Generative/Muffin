@@ -1,12 +1,12 @@
-"""The scanned pages of a file, read by the OCR pods (OCR_ENGINE=layout) in place of liteparse's own Tesseract.
+"""The scanned pages of a file, read through Maboulangerie (OCR_ENGINE=layout) in place of liteparse's own Tesseract.
 
-liteparse parses the file without OCR and says, for each page, whether one is needed. Those pages are sent to the pods
-- their layout (app/ocr/ in worker/layout), then the text of its regions (worker/ocr) - a few at a time, and what comes
-back is assembled into the page's markdown and positioned lines (app/ocr/assemble.py). A page that cannot be read -
-a pod down or slow, a page with no region, one where nothing was read - falls back on liteparse and Tesseract, and the
-file goes on: it fails only if that fails too.
+liteparse parses the file without OCR and says, for each page, whether one is needed. Those pages are sent - their
+layout (worker/maboulangerie), then the text of its regions (Maboulangerie's OCR service) - a few at a time, and what
+comes back is assembled into the page's markdown and positioned lines (app/ocr/assemble.py). There is no fallback: a
+page that cannot be read - a service down or slow, one where nothing was read - fails the file (ScannedPagesNotRead),
+which can be replayed. A page with no region, or no text, is only blank: it is kept without text.
 
-The task that calls this waits for the pods (it polls their results, it does not block on one), looks whether it was
+The task that calls this waits for the answers (it polls their results, it does not block on one), looks whether it was
 revoked between two polls, and revokes what it sent if it was (#326). Each page's temporary image is dropped when the
 pages are read, whichever way it goes (#299: a replay overwrites what a previous run left)."""
 
@@ -44,8 +44,8 @@ def is_scanned(page: Any) -> bool:
 
 
 class ScannedPagesNotRead(RuntimeError):
-    """OCR_READER=maboulangerie: pages that its OCR service did not read. There is no local fallback, so the file fails
-    (and can be replayed) rather than being extracted with another engine."""
+    """Pages that Maboulangerie's OCR service did not read. There is no fallback, so the file fails (and can be
+    replayed) rather than being extracted with another engine."""
 
 
 class _Nothing(str):
@@ -108,7 +108,11 @@ class ScannedPageReader:
         # Who describes the images (#411); None: nobody does.
         self._captions = captions if captions is not None and captions.enabled else None
         self._backend = backend
-        # Who reads the text of the regions: None, the ocr pod; otherwise the object that sends a page to Maboulangerie.
+        # Who reads the text of the regions: the object that sends a page to Maboulangerie.
+        if ocr is None:
+            from app.ocr.maboulangerie import MaboulangerieOcr
+
+            ocr = MaboulangerieOcr()
         self._ocr = ocr
         # The pages of the last read() that failed because there was nothing on them, not because something broke.
         self.empty: set[int] = set()
@@ -231,7 +235,7 @@ class ScannedPageReader:
         try:
             job.reads = {"ocr": self._send_ocr(document_id, number, job.image_key, regions_for_ocr)}
         except Exception as error:
-            # Maboulangerie cannot be reached: the page falls back, the file goes on.
+            # Maboulangerie cannot be reached: the page is not read, and the file fails.
             return f"the ocr step could not be sent: {error}"
         if table_regions:
             job.reads["table"] = self._app.send_task(
@@ -243,9 +247,7 @@ class ScannedPageReader:
         return None
 
     def _send_ocr(self, document_id: str, number: int, image_key: str, regions: list[dict]) -> Any:
-        if self._ocr is not None:
-            return self._ocr.send(document_id, number, image_key, regions)
-        return self._app.send_task(routing.OCR_REGIONS_TASK, args=[document_id, number, image_key, regions])
+        return self._ocr.send(document_id, number, image_key, regions)
 
     def _on_read(self, document_id: str, job: _Job) -> ReadPage | str | None:
         assert job.layout is not None
@@ -374,15 +376,6 @@ def _images_for(data: bytes, scanned: list[Any], result: Any) -> dict[int, bytes
     return images
 
 
-def _ocr_reader() -> Any:
-    """What reads the text of the regions when it is not the pod: Maboulangerie, if OCR_READER says so."""
-    if settings.OCR_READER != "maboulangerie":
-        return None
-    from app.ocr.maboulangerie import MaboulangerieOcr
-
-    return MaboulangerieOcr()
-
-
 def caption_config(document_id: str) -> describe.CaptionConfig | None:
     """Who describes this document's images, by its collection's settings (#411). None when they cannot be known: the
     pages are then read without descriptions."""
@@ -404,7 +397,6 @@ def read_scanned_pages(document_id: str, data: bytes, result: Any, reader: Scann
     scanned = [page for page in result.pages if is_scanned(page)]
     if not scanned:
         return result
-    from app import parsing
     from app.storage import storage
 
     numbers = [page.page_num for page in scanned]
@@ -414,7 +406,7 @@ def read_scanned_pages(document_id: str, data: bytes, result: Any, reader: Scann
     started = time.monotonic()
     try:
         images = _images_for(data, scanned, result)
-        reader = reader or ScannedPageReader(storage=storage, captions=caption_config(document_id), ocr=_ocr_reader())
+        reader = reader or ScannedPageReader(storage=storage, captions=caption_config(document_id))
         read, failed = reader.read(document_id, scanned, images)
     finally:
         try:
@@ -427,31 +419,22 @@ def read_scanned_pages(document_id: str, data: bytes, result: Any, reader: Scann
         page = dataclasses.replace(
             next(page for page in scanned if page.page_num == number), text=done.markdown, text_items=done.items
         )
-        # The page's layout (#409), kept by the backend with the page. A page that Tesseract read has none.
+        # The page's layout (#409), kept by the backend with the page.
         page.layout_regions = regions.regions_of(done.layout, done.captions)
         page.layout_tables = [table.payload(done.layout) for table in done.tables]
         replaced[number] = page
-    if settings.OCR_READER == "maboulangerie":
-        # No local fallback: a page that was only blank is kept without text, one that could not be read fails the file.
-        blank = sorted(set(failed) & getattr(reader, "empty", set()))
-        failed = [number for number in failed if number not in blank]
-        if failed:
-            raise ScannedPagesNotRead(
-                f"Maboulangerie's OCR did not read {len(failed)} page(s) of {document_id}: {pages_list(sorted(failed))}"
-            )
-        for number in blank:
-            page = dataclasses.replace(
-                next(page for page in scanned if page.page_num == number), text="", text_items=[]
-            )
-            page.layout_regions, page.layout_tables = [], []
-            replaced[number] = page
+    # No fallback: a page that was only blank is kept without text, one that could not be read fails the file.
+    blank = sorted(set(failed) & getattr(reader, "empty", set()))
+    failed = [number for number in failed if number not in blank]
     if failed:
-        logger.warning(
-            f"{len(failed)} page(s) of {document_id} fall back on liteparse's own OCR: {pages_list(sorted(failed))}"
+        raise ScannedPagesNotRead(
+            f"Maboulangerie's OCR did not read {len(failed)} page(s) of {document_id}: {pages_list(sorted(failed))}"
         )
-        for page in parsing.tesseract_pages(data, failed).pages:
-            replaced[page.page_num] = page
-    logger.info(f"OCR pods: {len(read)} page(s) read, {len(failed)} fell back, in {time.monotonic() - started:.0f} s")
+    for number in blank:
+        page = dataclasses.replace(next(page for page in scanned if page.page_num == number), text="", text_items=[])
+        page.layout_regions, page.layout_tables = [], []
+        replaced[number] = page
+    logger.info(f"OCR: {len(read)} page(s) read, {len(blank)} blank, in {time.monotonic() - started:.0f} s")
     return dataclasses.replace(result, pages=[replaced.get(page.page_num, page) for page in result.pages])
 
 

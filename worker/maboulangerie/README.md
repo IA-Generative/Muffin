@@ -1,7 +1,7 @@
 # worker/maboulangerie
 
 Un worker **léger** (pas de modèle, pas d'ONNX, une image de quelques dizaines de Mo) qui répond aux tâches que
-l'extraction (`worker/document_process`) envoyait aux pods d'OCR, en les confiant à [Maboulangerie](https://github.com/mitchou10/Maboulangerie)
+l'extraction (`worker/document_process`) envoyait aux pods de layout, en les confiant à [Maboulangerie](https://github.com/mitchou10/Maboulangerie)
 avec `maboulangerie-sdk`. L'extraction ne change pas : mêmes files, mêmes noms de tâches, mêmes contrats
 (`app/contracts.py`, copie de `worker/document_process/app/ocr/contracts.py`, vérifiée par un test).
 
@@ -10,7 +10,7 @@ que les pods sont remplacés.
 
 | Tâche | File | Remplace | Appelle (Maboulangerie) |
 |---|---|---|---|
-| `app.tasks.layout_page` | `document_layout` | `worker/layout` | service `Layout`, tâche `layout` |
+| `app.tasks.layout_page` | `document_layout` | l'ancien pod `layout` (supprimé) | service `Layout`, tâche `layout` |
 
 ## Ce que le worker reconstruit
 
@@ -29,7 +29,7 @@ La tâche `layout` de Maboulangerie rend des boîtes relatives avec un label, tr
 ## Pas de repli
 
 Si Maboulangerie est injoignable, que la tâche échoue ou dépasse `MABOULANGERIE_TASK_TIMEOUT_SECONDS`, la tâche
-Celery échoue : l'extraction décide alors de la page (voir `OCR_READER` dans `docs/environment-variables.md`).
+Celery échoue : la page n'est pas lue et l'extraction du fichier échoue (`ScannedPagesNotRead`, voir `docs/environment-variables.md`).
 
 ## Réglages
 
@@ -46,11 +46,6 @@ Celery échoue : l'extraction décide alors de la page (voir `OCR_READER` dans `
 
 La tâche attend Maboulangerie sans rien calculer : le worker tourne avec un pool de **threads** (16 par défaut), pas de
 processus.
-
-## Remplacer le pod `layout`
-
-Les deux consomment `document_layout` : ne pas faire tourner les deux. Avec le compose, démarrer le profil
-`maboulangerie` et arrêter le pod (`docker compose --profile maboulangerie up -d --scale worker-ocr-layout=0`).
 
 ## Tests
 

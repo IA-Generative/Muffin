@@ -170,10 +170,12 @@ document_process:
   - secretRef:
       name: "muffin-worker"
   - secretRef:
+      name: "muffin-maboulangerie"
+  - secretRef:
       name: "muffin-redis"
   env:
-    # The scanned pages are read by the OCR pods (ocr_layout, ocr below), with Tesseract as the fallback of a page they
-    # cannot read. The SAME value in every pod of worker/document_process: the chunking and the summary run in the
+    # The scanned pages are read through Maboulangerie (maboulangerie below, and its OCR service), with no fallback: a
+    # page it cannot read fails the file. The SAME value in every pod of worker/document_process: the chunking and the summary run in the
     # enrichment pod and fingerprint the extraction they follow (app/reuse.py) - a pod that disagrees breaks the
     # reuse of a file's results across documents, silently.
     OCR_ENGINE: "layout"
@@ -234,10 +236,12 @@ document_enrichment:
   - secretRef:
       name: "muffin-worker"
   - secretRef:
+      name: "muffin-maboulangerie"
+  - secretRef:
       name: "muffin-redis"
   env:
-    # The scanned pages are read by the OCR pods (ocr_layout, ocr below), with Tesseract as the fallback of a page they
-    # cannot read. The SAME value in every pod of worker/document_process: the chunking and the summary run in the
+    # The scanned pages are read through Maboulangerie (maboulangerie below, and its OCR service), with no fallback: a
+    # page it cannot read fails the file. The SAME value in every pod of worker/document_process: the chunking and the summary run in the
     # enrichment pod and fingerprint the extraction they follow (app/reuse.py) - a pod that disagrees breaks the
     # reuse of a file's results across documents, silently.
     OCR_ENGINE: "layout"
@@ -249,23 +253,21 @@ document_enrichment:
     BACKEND_API_URL: "http://muffin-backend:8000"
     AWS_ENDPOINT_URL: "https://s3.fr-par.scw.cloud"
 
-# OCR of the scanned pages by layout analysis (#403): one pod and one image per model, each loading its
-# ONNX model once per process. Nothing sends them work until OCR_ENGINE=layout on the extraction worker,
-# so the ScaledObjects below let them rest at zero replicas. They only talk to Redis and S3 (no backend).
-#
-# Celery worker - regions of a scanned page and their reading order (PP-DocLayoutV3, #406). About 1.3 GiB
-# per process once the model is loaded: `-c 2` processes, each with ONNX_INTRA_OP_THREADS threads.
-ocr_layout:
+# Scanned pages (#403): the layout of a page is asked of Maboulangerie by this light worker (worker/maboulangerie): no
+# model, nothing to load, it only waits for Maboulangerie's answer, so it runs threads. The text of the regions is
+# asked of Maboulangerie by the extraction worker itself (MABOULANGERIE_URL and MABOULANGERIE_CLIENT_API_KEY, in the
+# env of document_process, document_enrichment and index_rebuild). There is no fallback: a page Maboulangerie does not
+# read fails the file. The pods below (ocr_table, ocr_vision) still read the tables and describe the images.
+maboulangerie:
   image:
     registry: "harbor.sdid.cpin.numerique-interieur.com"
-    repository: "{{ .Values.global.project }}/muffin-worker-ocr-layout"
+    repository: "{{ .Values.global.project }}/muffin-worker-maboulangerie"
     pullPolicy: "Always"
   serviceAccount:
     enabled: true
     create: true
-  # ScaledObject for ocr_layout (queue: document_layout): to zero when nothing is asked of it (OCR_ENGINE=layout is
-  # opt-in). A page's task is short, but acks_late takes it off the list while it runs: KEDA would not see
-  # it, so the cooldown is longer than the task's soft limit (300 s) before the last pod is stopped.
+  # ScaledObject (queue: document_layout). A page's task is short, but acks_late takes it off the list while it runs:
+  # KEDA would not see it, so the cooldown is longer than the task's timeout (300 s) before the last pod is stopped.
   kedaAutoscaler:
     enabled: true
     minReplicaCount: 0
@@ -280,84 +282,22 @@ ocr_layout:
     startupProbe: null
     readinessProbe: null
     livenessProbe: null
-  args:
-  - "celery"
-  - "-A"
-  - "app.celery_app"
-  - "worker"
-  - "--loglevel=info"
-  - "-Q"
-  - "document_layout"
-  - "-c"
-  - "2"
   envFrom:
   - secretRef:
       name: "muffin-s3"
   - secretRef:
       name: "muffin-redis"
+  - secretRef:
+      name: "muffin-maboulangerie"
   env:
     AWS_ENDPOINT_URL: "https://s3.fr-par.scw.cloud"
-    # The pod's CPUs divided by the 2 processes above.
-    ONNX_INTRA_OP_THREADS: "2"
   resources:
     requests:
-      cpu: "2"
-      memory: "3Gi"
+      cpu: "100m"
+      memory: "256Mi"
     limits:
-      cpu: "4"
-      memory: "4Gi"
-
-# Celery worker - text of the regions of a scanned page (PP-OCRv5 mobile, #407). About 0.5 GiB per process.
-ocr:
-  image:
-    registry: "harbor.sdid.cpin.numerique-interieur.com"
-    repository: "{{ .Values.global.project }}/muffin-worker-ocr"
-    pullPolicy: "Always"
-  serviceAccount:
-    enabled: true
-    create: true
-  # ScaledObject for ocr (queue: document_ocr): to zero when nothing is asked of it (OCR_ENGINE=layout is
-  # opt-in). A page's task is short, but acks_late takes it off the list while it runs: KEDA would not see
-  # it, so the cooldown is longer than the task's soft limit (300 s) before the last pod is stopped.
-  kedaAutoscaler:
-    enabled: true
-    minReplicaCount: 0
-    maxReplicaCount: 3
-    pollingInterval: 30
-    cooldownPeriod: 600
-    listLength: 10
-    queues:
-    - "document_ocr"
-  # Probes disabled - see document_process above for rationale.
-  probes:
-    startupProbe: null
-    readinessProbe: null
-    livenessProbe: null
-  args:
-  - "celery"
-  - "-A"
-  - "app.celery_app"
-  - "worker"
-  - "--loglevel=info"
-  - "-Q"
-  - "document_ocr"
-  - "-c"
-  - "2"
-  envFrom:
-  - secretRef:
-      name: "muffin-s3"
-  - secretRef:
-      name: "muffin-redis"
-  env:
-    AWS_ENDPOINT_URL: "https://s3.fr-par.scw.cloud"
-    ONNX_INTRA_OP_THREADS: "2"
-  resources:
-    requests:
-      cpu: "2"
-      memory: "2Gi"
-    limits:
-      cpu: "4"
-      memory: "3Gi"
+      cpu: "1"
+      memory: "512Mi"
 
 # Celery worker - the tables of a scanned page (SLANet_plus and the text models, #410). About 0.5 GiB per process.
 ocr_table:
@@ -587,10 +527,12 @@ index_rebuild:
   - secretRef:
       name: "muffin-worker"
   - secretRef:
+      name: "muffin-maboulangerie"
+  - secretRef:
       name: "muffin-redis"
   env:
-    # The scanned pages are read by the OCR pods (ocr_layout, ocr below), with Tesseract as the fallback of a page they
-    # cannot read. The SAME value in every pod of worker/document_process: the chunking and the summary run in the
+    # The scanned pages are read through Maboulangerie (maboulangerie below, and its OCR service), with no fallback: a
+    # page it cannot read fails the file. The SAME value in every pod of worker/document_process: the chunking and the summary run in the
     # enrichment pod and fingerprint the extraction they follow (app/reuse.py) - a pod that disagrees breaks the
     # reuse of a file's results across documents, silently.
     OCR_ENGINE: "layout"

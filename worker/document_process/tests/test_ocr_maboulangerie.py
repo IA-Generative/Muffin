@@ -1,4 +1,4 @@
-"""The text of a scanned page read by Maboulangerie's OCR service (app/ocr/maboulangerie.py, OCR_READER)."""
+"""The text of a scanned page read by Maboulangerie's OCR service (app/ocr/maboulangerie.py)."""
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -236,25 +236,11 @@ def test_a_task_that_never_finishes_ends_with_the_deadline(monkeypatch):
 # --- which reader, and the fingerprint ---
 
 
-def test_the_pod_stays_the_default_reader(monkeypatch):
-    monkeypatch.setattr(settings, "OCR_READER", "pod")
-    assert scanned._ocr_reader() is None
-
-
-def test_maboulangerie_is_the_reader_when_the_setting_says_so(monkeypatch):
-    monkeypatch.setattr(settings, "OCR_READER", "maboulangerie")
-    assert isinstance(scanned._ocr_reader(), MaboulangerieOcr)
-
-
-def test_the_reader_is_part_of_the_fingerprint_only_when_it_is_not_the_pod(monkeypatch):
+def test_the_reader_is_part_of_the_fingerprint(monkeypatch):
     monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
-    monkeypatch.setattr(settings, "OCR_READER", "pod")
-    with_pod = reuse.extraction("h")
-    monkeypatch.setattr(settings, "OCR_READER", "maboulangerie")
-    with_maboulangerie = reuse.extraction("h")
-    assert with_pod != with_maboulangerie
-    monkeypatch.setattr(settings, "OCR_READER", "pod")
-    assert reuse.extraction("h") == with_pod
+    before = reuse.extraction("h")
+    monkeypatch.setattr(settings, "MABOULANGERIE_OCR_MIN_SCORE", 0.9)
+    assert reuse.extraction("h") != before
 
 
 def test_the_client_is_built_from_the_settings_on_the_first_page(monkeypatch):
@@ -270,12 +256,12 @@ def test_the_client_is_built_from_the_settings_on_the_first_page(monkeypatch):
         client.close()
 
 
-@pytest.mark.parametrize("name", ["OCR_READER", "MABOULANGERIE_URL", "MABOULANGERIE_OCR_SERVICE"])
+@pytest.mark.parametrize("name", ["MABOULANGERIE_URL", "MABOULANGERIE_OCR_SERVICE"])
 def test_the_settings_exist(name):
     assert hasattr(settings, name) and maboulangerie
 
 
-# --- no local fallback ---
+# --- no fallback ---
 
 
 @pytest.fixture
@@ -299,10 +285,9 @@ def _scans(*numbers):
     return _result(*pages_, screenshots=[_shot(n, 1654) for n in numbers])
 
 
-def test_a_page_maboulangerie_did_not_read_fails_the_file_and_tesseract_is_not_tried(monkeypatch, storage):
-    monkeypatch.setattr(settings, "OCR_READER", "maboulangerie")
+def test_a_page_maboulangerie_did_not_read_fails_the_file(monkeypatch, storage):
     fallback = MagicMock()
-    monkeypatch.setattr(parsing, "tesseract_pages", fallback)
+    monkeypatch.setattr(parsing, "render_pages", fallback)
     reader = FakeReader(read={2: _read("lu")}, failed=[3])
 
     with pytest.raises(scanned.ScannedPagesNotRead, match="3"):
@@ -311,9 +296,8 @@ def test_a_page_maboulangerie_did_not_read_fails_the_file_and_tesseract_is_not_t
 
 
 def test_a_blank_page_is_kept_without_text_and_does_not_fail_the_file(monkeypatch, storage):
-    monkeypatch.setattr(settings, "OCR_READER", "maboulangerie")
     fallback = MagicMock()
-    monkeypatch.setattr(parsing, "tesseract_pages", fallback)
+    monkeypatch.setattr(parsing, "render_pages", fallback)
     reader = FakeReader(read={2: _read("lu")}, failed=[3])
     reader.empty = {3}
 

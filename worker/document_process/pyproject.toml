@@ -19,7 +19,7 @@ dependencies = [
     "pyarrow>=26.0.0",
     # Crops a region out of the image of a page (app/ocr/crop.py).
     "pillow>=11.0.0",
-    # The client of Maboulangerie's API: the text of the scanned pages is read by its OCR service (OCR_READER).
+    # The client of Maboulangerie's API: the text of the scanned pages is read by its OCR service.
     "maboulangerie-sdk>=0.2.0",
 ]
 

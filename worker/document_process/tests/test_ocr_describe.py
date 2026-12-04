@@ -22,7 +22,7 @@ from app.ocr.contracts import (
 from app.ocr.describe import CaptionConfig, select_regions
 from app.ocr.regions import regions_of
 from app.ocr.scanned import ScannedPageReader
-from tests.test_ocr_scanned import Clock, FakeApp, FakeResult, FakeStorage, _pages
+from tests.test_ocr_scanned import Clock, FakeApp, FakeOcr, FakeResult, FakeStorage, _pages
 
 BIG = Box(x_min=0.1, y_min=0.3, x_max=0.6, y_max=0.6)
 
@@ -187,7 +187,13 @@ def _reader(app, config=None, backend=None, clock=None):
     clock = clock or Clock()
 
     return ScannedPageReader(
-        app=app, storage=FakeStorage(), clock=clock, sleep=clock.sleep, captions=config, backend=backend
+        app=app,
+        storage=FakeStorage(),
+        clock=clock,
+        sleep=clock.sleep,
+        captions=config,
+        backend=backend,
+        ocr=FakeOcr(app),
     )
 
 

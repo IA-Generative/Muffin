@@ -1,7 +1,7 @@
 # worker/table - tableaux d'une page scannée (SLANet_plus)
 
 Worker Celery qui lit les **tableaux** d'une page scannée - leur structure (lignes, colonnes, cellules fusionnées) et le
-texte de chaque cellule - parmi les régions que `worker/layout` a trouvées. Fait partie de l'extraction par layout
+texte de chaque cellule - parmi les régions que Maboulangerie a trouvées (`worker/maboulangerie`). Fait partie de l'extraction par layout
 (#403) ; le worker d'extraction (`worker/document_process`) lui envoie les tableaux et en tire le marqueur du texte de la
 page et le contenu gardé en base (#410).
 
