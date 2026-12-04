@@ -220,7 +220,6 @@ def test_the_documents_cap_is_shared_by_its_pages(monkeypatch):
 
 
 def test_the_extraction_fingerprint_follows_the_descriptions(monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
     h = "a" * 64
     monkeypatch.setattr(settings, "CAPTION_ENABLED", False)
     nobody = reuse.extraction(h)
@@ -228,15 +227,9 @@ def test_the_extraction_fingerprint_follows_the_descriptions(monkeypatch):
     described = reuse.extraction(h)
     assert nobody != described
     # The collection's engine no longer chooses who describes.
-    assert reuse.extraction(h, {"caption_engine": "openai", "caption_model": "gpt-4o"}) == described
+    assert reuse.extraction(h) == described
     monkeypatch.setattr(settings, "CAPTION_MAX_PER_PAGE", 1)
     assert reuse.extraction(h) != described
     monkeypatch.setattr(settings, "CAPTION_MAX_PER_PAGE", 5)
     monkeypatch.setattr(settings, "MABOULANGERIE_VLM_LANGUAGE", "English")
     assert reuse.extraction(h) != described
-
-
-def test_the_default_engine_keeps_the_fingerprints_of_before(monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "tesseract")
-    h = "b" * 64
-    assert reuse.extraction(h, {"caption_engine": "openai", "caption_model": "gpt-4o"}) == reuse.extraction(h)

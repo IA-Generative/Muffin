@@ -175,10 +175,9 @@ document_process:
       name: "muffin-redis"
   env:
     # The scanned pages are read through Maboulangerie (maboulangerie below, and its OCR service), with no fallback: a
-    # page it cannot read fails the file. The SAME value in every pod of worker/document_process: the chunking and the summary run in the
-    # enrichment pod and fingerprint the extraction they follow (app/reuse.py) - a pod that disagrees breaks the
-    # reuse of a file's results across documents, silently.
-    OCR_ENGINE: "layout"
+    # page it cannot read fails the file. The settings below are the SAME in every pod of worker/document_process: the
+    # chunking and the summary run in the enrichment pod and fingerprint the extraction they follow (app/reuse.py) - a
+    # pod that disagrees breaks the reuse of a file's results across documents, silently.
     # The tables of a scanned page are read as tables by Maboulangerie's Tables service (#410): a marker in the page's text, the
     # content kept for the agent to read. Also part of the extraction's fingerprint - the same in every pod, like the
     # engine.
@@ -186,7 +185,6 @@ document_process:
     CAPTION_ENABLED: "true"
     BACKEND_API_URL: "http://muffin-backend:8000"
     AWS_ENDPOINT_URL: "https://s3.fr-par.scw.cloud"
-    OCR_LANGUAGE: "fra"
 
 # Celery worker - document enrichment: chunking with its embeddings, summary, QA, entities, tags.
 # Mostly waiting for the embeddings/LLM API, so a pool of threads runs many at once; no beat.
@@ -241,10 +239,9 @@ document_enrichment:
       name: "muffin-redis"
   env:
     # The scanned pages are read through Maboulangerie (maboulangerie below, and its OCR service), with no fallback: a
-    # page it cannot read fails the file. The SAME value in every pod of worker/document_process: the chunking and the summary run in the
-    # enrichment pod and fingerprint the extraction they follow (app/reuse.py) - a pod that disagrees breaks the
-    # reuse of a file's results across documents, silently.
-    OCR_ENGINE: "layout"
+    # page it cannot read fails the file. The settings below are the SAME in every pod of worker/document_process: the
+    # chunking and the summary run in the enrichment pod and fingerprint the extraction they follow (app/reuse.py) - a
+    # pod that disagrees breaks the reuse of a file's results across documents, silently.
     # The tables of a scanned page are read as tables by Maboulangerie's Tables service (#410): a marker in the page's text, the
     # content kept for the agent to read. Also part of the extraction's fingerprint - the same in every pod, like the
     # engine.
@@ -425,10 +422,9 @@ index_rebuild:
       name: "muffin-redis"
   env:
     # The scanned pages are read through Maboulangerie (maboulangerie below, and its OCR service), with no fallback: a
-    # page it cannot read fails the file. The SAME value in every pod of worker/document_process: the chunking and the summary run in the
-    # enrichment pod and fingerprint the extraction they follow (app/reuse.py) - a pod that disagrees breaks the
-    # reuse of a file's results across documents, silently.
-    OCR_ENGINE: "layout"
+    # page it cannot read fails the file. The settings below are the SAME in every pod of worker/document_process: the
+    # chunking and the summary run in the enrichment pod and fingerprint the extraction they follow (app/reuse.py) - a
+    # pod that disagrees breaks the reuse of a file's results across documents, silently.
     # The tables of a scanned page are read as tables by Maboulangerie's Tables service (#410): a marker in the page's text, the
     # content kept for the agent to read. Also part of the extraction's fingerprint - the same in every pod, like the
     # engine.

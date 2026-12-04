@@ -29,7 +29,6 @@ BOX = Box(x_min=0.1, y_min=0.1, x_max=0.5, y_max=0.2)
 
 @pytest.fixture(autouse=True)
 def _layout_engine(monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
     monkeypatch.setattr(settings, "OCR_PAGE_WINDOW", 4)
     monkeypatch.setattr(settings, "OCR_STAGE_TIMEOUT_SECONDS", 100)
     monkeypatch.setattr(settings, "OCR_POLL_SECONDS", 1)
@@ -424,14 +423,6 @@ def storage(monkeypatch):
 
 def _shot(number, width):
     return ScreenshotResult(page_num=number, width=width, height=int(width * 1.414), image_bytes=b"shot-%d" % number)
-
-
-def test_with_the_default_engine_nothing_is_touched(monkeypatch, storage):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "tesseract")
-    result = _result(_parsed(1, stats=_scan_stats()))
-    reader = FakeReader()
-    assert read_scanned_pages("doc-1", b"pdf", result, reader) is result
-    assert reader.asked is None
 
 
 def test_a_file_with_no_scanned_page_is_given_back_as_it_is(storage):

@@ -74,7 +74,7 @@ def _captions() -> dict[str, Any]:
     }
 
 
-def _ocr_pods(collection_settings: dict[str, Any] | None = None) -> dict[str, Any]:
+def _ocr_pods() -> dict[str, Any]:
     """What the OCR pods' reading of a scanned page depends on (#403). The models are in the pods, not here:
     OCR_PIPELINE_VERSION is raised when they change."""
     return {
@@ -99,11 +99,10 @@ def _ocr_pods(collection_settings: dict[str, Any] | None = None) -> dict[str, An
     }
 
 
-def extraction(content_hash: str, collection_settings: dict[str, Any] | None = None) -> str:
+def extraction(content_hash: str) -> str:
     return _digest(
         {
             **_base(EXTRACTION, content_hash),
-            "ocr": worker_settings.OCR_LANGUAGE,
             "parser": _parser_version(),
             # A long PDF is parsed range by range, and what liteparse does across pages (repeated headers
             # and footers) sees one range: another range size can read the pages differently.
@@ -111,16 +110,15 @@ def extraction(content_hash: str, collection_settings: dict[str, Any] | None = N
             # The pages carry their positioned text (#350): an extraction made before has none, and a document
             # extracted now must not be given pages without it.
             "layout": 1,
-            # The scanned pages read by the OCR pods are not the ones Tesseract reads. Only then: the fingerprints
-            # of the default engine stay what they were, and what it extracted is still reused.
-            **({"ocr_pods": _ocr_pods(collection_settings)} if worker_settings.OCR_ENGINE == "layout" else {}),
+            # What Maboulangerie's reading of the scanned pages depends on.
+            "ocr_pods": _ocr_pods(),
         }
     )
 
 
-def _extraction_of(content_hash: str, collection_settings: dict[str, Any] | None = None) -> str:
+def _extraction_of(content_hash: str) -> str:
     # Every later stage starts from the same pages: it depends on how they were extracted.
-    return extraction(content_hash, collection_settings)
+    return extraction(content_hash)
 
 
 def chunks(content_hash: str, collection_settings: dict[str, Any]) -> str:
@@ -128,7 +126,7 @@ def chunks(content_hash: str, collection_settings: dict[str, Any]) -> str:
     return _digest(
         {
             **_base(CHUNKS, content_hash),
-            "extraction": _extraction_of(content_hash, collection_settings),
+            "extraction": _extraction_of(content_hash),
             # The chunks carry where they are in their pages (#353), and a semantic chunk its own pages: chunks
             # made before have neither, and a document chunked now must not be given them.
             "positions": 1,
@@ -194,7 +192,7 @@ def summary(content_hash: str, collection_settings: dict[str, Any], model: str) 
     return _digest(
         {
             **_base(SUMMARY, content_hash),
-            "extraction": _extraction_of(content_hash, collection_settings),
+            "extraction": _extraction_of(content_hash),
             "model": model,
             "instructions": collection_settings["instructions"].get("summary", ""),
             "pages_per_map": windows["summary_pages_per_map"],
@@ -208,7 +206,7 @@ def qa(content_hash: str, collection_settings: dict[str, Any], model: str) -> st
     return _digest(
         {
             **_base(QA, content_hash),
-            "extraction": _extraction_of(content_hash, collection_settings),
+            "extraction": _extraction_of(content_hash),
             "model": model,
             "instructions": collection_settings["instructions"].get("qa", ""),
             "window": windows["qa_window_pages"],
@@ -224,7 +222,7 @@ def entities(content_hash: str, collection_settings: dict[str, Any], model: str)
     return _digest(
         {
             **_base(ENTITIES, content_hash),
-            "extraction": _extraction_of(content_hash, collection_settings),
+            "extraction": _extraction_of(content_hash),
             # The entities carry where they are in the text and the sentence behind each relation (#352): an
             # extraction made before has neither, and a document extracted now must not be given it.
             "positions": 1,

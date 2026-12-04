@@ -1,4 +1,4 @@
-"""The scanned pages of a file, read through Maboulangerie (OCR_ENGINE=layout) in place of liteparse's own Tesseract.
+"""The scanned pages of a file, read through Maboulangerie.
 
 liteparse parses the file without OCR and says, for each page, whether one is needed. Those pages are sent - their
 layout (worker/maboulangerie), then the text of its regions (Maboulangerie's OCR service) - a few at a time, and what
@@ -360,9 +360,7 @@ def _images_for(data: bytes, scanned: list[Any], result: Any) -> dict[int, bytes
 
 def read_scanned_pages(document_id: str, data: bytes, result: Any, reader: ScannedPageReader | None = None) -> Any:
     """`result` (a liteparse ParseResult) with its scanned pages read by the OCR pods. Unchanged - and nothing is
-    touched - when OCR_ENGINE is not "layout", or no page needs an OCR."""
-    if settings.OCR_ENGINE != "layout":
-        return result
+    touched - when no page needs an OCR."""
     scanned = [page for page in result.pages if is_scanned(page)]
     if not scanned:
         return result

@@ -106,7 +106,6 @@ services:
       # The scanned pages are read through Maboulangerie (#403), with no fallback. Shared by the three services of this
       # image through this anchor, which they must: the chunking and the summary run in the enrichment one and
       # fingerprint the extraction they follow (app/reuse.py).
-      OCR_ENGINE: layout
       # The tables are read as tables by Maboulangerie's Tables service (#410), not as text. Same in the three services.
       OCR_READ_TABLES_AS_TEXT: "false"
       # The text of the scanned pages is read by Maboulangerie's OCR service: its URL and a client key (mbc_...).
