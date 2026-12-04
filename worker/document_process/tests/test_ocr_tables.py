@@ -242,7 +242,6 @@ def test_a_table_is_its_marker_in_the_markdown_at_its_place_and_has_no_line():
 @pytest.fixture(autouse=True)
 def _tables_as_tables(monkeypatch):
     monkeypatch.setattr(settings, "OCR_READ_TABLES_AS_TEXT", False)
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
     monkeypatch.setattr(settings, "OCR_STAGE_TIMEOUT_SECONDS", 100)
     monkeypatch.setattr(settings, "OCR_POLL_SECONDS", 1)
     monkeypatch.setattr("app.ocr.scanned.raise_if_revoked", lambda: None)
@@ -412,14 +411,6 @@ def test_a_page_read_by_the_pods_carries_its_tables_for_the_backend():
 
 @pytest.mark.parametrize("name, value", [("OCR_TABLE_MIN_SCORE", 0.8)])
 def test_what_decides_if_a_table_is_reliable_changes_the_fingerprint(monkeypatch, name, value):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
     before = reuse.extraction("a" * 64)
     monkeypatch.setattr(settings, name, value)
     assert reuse.extraction("a" * 64) != before
-
-
-def test_the_default_engines_fingerprint_does_not_know_the_tables(monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "tesseract")
-    before = reuse.extraction("a" * 64)
-    monkeypatch.setattr(settings, "OCR_TABLE_MIN_SCORE", 0.9)
-    assert reuse.extraction("a" * 64) == before

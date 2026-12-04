@@ -102,8 +102,3 @@ def test_delete_prefix_only_takes_a_folder(prefix):
     with pytest.raises(ValueError, match="slash"):
         _storage(client).delete_prefix(prefix)
     assert client.deleted == []
-
-
-def test_the_engine_is_tesseract_until_set_otherwise():
-    """Nothing changes for a deployment that sets nothing."""
-    assert settings.OCR_ENGINE == "tesseract"

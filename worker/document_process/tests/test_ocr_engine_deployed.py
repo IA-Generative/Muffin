@@ -1,7 +1,7 @@
 """How the OCR engine is set where Muffin is deployed (#403): the same in every pod of this image.
 
 The chunking and the summary run in the enrichment pod and fingerprint the extraction they follow (app/reuse.py), which
-depends on OCR_ENGINE: a pod that disagrees with the extraction pod breaks the reuse of a file's results across
+depends on these settings: a pod that disagrees with the extraction pod breaks the reuse of a file's results across
 documents - without a single error. So the values of the chart and the compose file are checked, not trusted."""
 
 from pathlib import Path
@@ -24,11 +24,6 @@ def compose():
     return yaml.safe_load((REPO / "docker-compose.yaml").read_text(encoding="utf-8"))["services"]
 
 
-def test_every_pod_of_the_chart_reads_the_scanned_pages_the_same_way(chart):
-    engines = {pod: chart[pod]["env"].get("OCR_ENGINE") for pod in PODS}
-    assert set(engines.values()) == {"layout"}, engines
-
-
 def test_every_pod_of_the_chart_and_compose_says_the_images_are_described(chart, compose):
     """Part of the fingerprint (are the images described), and what decides whether Maboulangerie is asked."""
     values = {pod: chart[pod]["env"].get("CAPTION_ENABLED") for pod in PODS}
@@ -43,7 +38,7 @@ def test_every_pod_of_the_chart_reads_the_tables_the_same_way(chart):
 
 
 def test_the_chart_runs_the_worker_that_engine_sends_pages_to(chart):
-    """OCR_ENGINE=layout with no worker to send to would make every scanned page wait for its timeout."""
+    """Scanned pages with no worker to send to would make every scanned page wait for its timeout."""
     autoscaler = chart["maboulangerie"]["kedaAutoscaler"]
     assert autoscaler["enabled"] is True
     assert {"document_layout", "document_table"} <= set(autoscaler["queues"])
@@ -57,11 +52,6 @@ def test_every_pod_of_the_chart_can_reach_maboulangerie(chart):
     for pod in (*PODS, "maboulangerie"):
         names = [ref["secretRef"]["name"] for ref in chart[pod]["envFrom"] if "secretRef" in ref]
         assert "muffin-maboulangerie" in names, pod
-
-
-def test_every_service_of_the_compose_file_reads_the_scanned_pages_the_same_way(compose):
-    engines = {name: compose[name]["environment"].get("OCR_ENGINE") for name in SERVICES}
-    assert set(engines.values()) == {"layout"}, engines
 
 
 def test_every_service_of_the_compose_file_reads_the_tables_the_same_way(compose):
@@ -80,9 +70,8 @@ def test_the_compose_file_starts_the_maboulangerie_worker_with_everything_else(c
 
 
 def test_the_code_default_stays_the_one_that_changes_nothing():
-    """A deployment that configures nothing keeps reading scanned pages with Tesseract, tables as text."""
+    """A deployment that configures nothing reads tables as text and describes no image."""
     from app.config import WorkerSettings
 
-    assert WorkerSettings.model_fields["OCR_ENGINE"].default == "tesseract"
     assert WorkerSettings.model_fields["OCR_READ_TABLES_AS_TEXT"].default is True
     assert WorkerSettings.model_fields["CAPTION_ENABLED"].default is False

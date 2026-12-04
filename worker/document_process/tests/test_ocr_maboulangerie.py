@@ -237,7 +237,6 @@ def test_a_task_that_never_finishes_ends_with_the_deadline(monkeypatch):
 
 
 def test_the_reader_is_part_of_the_fingerprint(monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
     before = reuse.extraction("h")
     monkeypatch.setattr(settings, "MABOULANGERIE_OCR_MIN_SCORE", 0.9)
     assert reuse.extraction("h") != before
@@ -273,7 +272,6 @@ def storage(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _layout_engine(monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
     monkeypatch.setattr(settings, "OCR_PAGE_WINDOW", 4)
     monkeypatch.setattr(settings, "OCR_STAGE_TIMEOUT_SECONDS", 100)
     monkeypatch.setattr(settings, "OCR_POLL_SECONDS", 1)

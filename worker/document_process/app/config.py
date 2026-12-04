@@ -36,12 +36,7 @@ class WorkerSettings(BaseSettings):
     AWS_SECRET_ACCESS_KEY: str = "rustfsadmin"
     AWS_BUCKET: str = "muffin-documents"
 
-    # Tesseract language code (ISO 639-2). "fra" covers French by default;
-    # override per-deployment if most documents are in another language.
-    OCR_LANGUAGE: str = "fra"
-    # What reads a scanned page: "tesseract" (liteparse's own OCR, the default) or "layout" (the OCR pods).
-    OCR_ENGINE: Literal["tesseract", "layout"] = "tesseract"
-    # With OCR_ENGINE=layout the text of the regions is read by Maboulangerie's OCR service (app/ocr/maboulangerie.py).
+    # The scanned pages are read by Maboulangerie: its layout, OCR, tables and Vlm services (app/ocr/).
     # Maboulangerie's API, and the key of a client (mbc_..., not a worker's mbk_...). The service and the task that read
     # a page: the OCR is one service with a task for each step.
     MABOULANGERIE_URL: str = ""
@@ -62,7 +57,7 @@ class WorkerSettings(BaseSettings):
     OCR_REGION_MIN_SCORE: float = 0.5
     OCR_REGION_MIN_PIXELS: int = 32
     OCR_MAX_REGIONS_PER_PAGE: int = 200
-    # A page is read by the OCR pods (OCR_ENGINE=layout) when liteparse says it was scanned or its text is garbled,
+    # A page is read by the OCR pods when liteparse says it was scanned or its text is garbled,
     # or when it has fewer than this many characters of native text and images on it (a blank page is not sent).
     OCR_SCANNED_MIN_CHARS: int = 20
     # Pages of a document in the pods' hands at once - a page's layout then its text. The extraction task waits for
@@ -169,7 +164,6 @@ class WorkerSettings(BaseSettings):
     ZIP_IMPORT_MAX_FILE_BYTES: int | None = None
     ZIP_IMPORT_MAX_RATIO: int | None = 100
     ZIP_IMPORT_MAX_DEPTH: int | None = None
-    TESSDATA_PATH: str | None = None
 
     # A tabular file's text page (the CSV of a sheet, for being read: chunking skips it): this many rows of each sheet.
     # The rest is in the sheet's typed copy, which SQL reads.

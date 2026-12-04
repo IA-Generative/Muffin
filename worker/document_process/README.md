@@ -12,8 +12,8 @@ internes du backend (`app/backend_client.py`), authentifiés par `WORKER_API_KEY
 
 Une chaîne de tâches Celery, chacune enchaînant la suivante (voir `app/tasks.py`) :
 
-1. `process_document` - point d'entrée : parse le fichier (`app/parsing.py`, liteparse + OCR
-   Tesseract pour les pages scannées) ou scrape l'URL (`app/scraping.py`), extrait le texte
+1. `process_document` - point d'entrée : parse le fichier (`app/parsing.py`, liteparse ; les pages
+   scannées sont lues par Maboulangerie) ou scrape l'URL (`app/scraping.py`), extrait le texte
    page par page.
 2. `chunk_document` - découpe le texte en chunks selon la stratégie de la collection
    (`app/chunking.py` : `paragraph`/`fixed`/`semantic`/`llm`), calcule leur embedding, les envoie
@@ -197,7 +197,7 @@ pour une adresse) dit où est un passage : les intervalles de caractères à sur
 
 ## Pages scannées par analyse de layout (#403)
 
-Lire une page scannée région par région (layout, puis OCR, puis tableaux) au lieu de la confier d'un bloc à Tesseract.
+Lire une page scannée région par région (layout, puis OCR, puis tableaux) au lieu de la confier d'un bloc à un OCR local (il n'y en a plus).
 **Le layout, les tableaux et le texte viennent de Maboulangerie** : le pod d'extraction garde liteparse et orchestre, il
 envoie le layout et les tableaux par des tâches Celery (`app/ocr/routing.py`) que le worker léger
 [`worker/maboulangerie`](../maboulangerie/README.md) confie à Maboulangerie, et il envoie lui-même le texte à son
@@ -206,7 +206,7 @@ Le pod d'extraction ne consomme aucune de ces queues.
 
 ## L'orchestration (#408)
 
-Avec `OCR_ENGINE=layout` (défaut : `tesseract`, rien ne change), liteparse parse le fichier **sans OCR** et dit, page par
+Liteparse parse le fichier **sans OCR** et dit, page par
 page (`include_complexity`), si elle a besoin d'un OCR. `app/ocr/scanned.py` (`read_scanned_pages`, appelé par
 `process_document` et par `parse_page_range` juste après le parsing) envoie ces pages aux pods :
 
@@ -264,21 +264,19 @@ page (`include_complexity`), si elle a besoin d'un OCR. `app/ocr/scanned.py` (`r
   leur type, leur score et leur boîte entre 0 et 1 - les en-têtes, pieds de page et numéros aussi : seul le markdown les
   laisse de côté. Le backend les range dans `page_regions` (supprimées avec la page, remplacées quand elle est réécrite,
   copiées quand un autre document la réutilise) et les rend par `GET .../documents/{id}/regions` (filtres `page` et
-  `type`). Une page lue autrement - Tesseract, texte natif - envoie `regions=[]` : c'est ce qui efface le layout d'une
+  `type`). Une page lue autrement - texte natif - envoie `regions=[]` : c'est ce qui efface le layout d'une
   extraction précédente. **Aucun recadrage n'est stocké** : `app/ocr/crop.py` (`crop_region`) découpe une région dans
   l'image de la page à partir de sa boîte, avec une petite marge et un plancher de taille, quand les tableaux (#410) ou la
   vision (#411) en ont besoin.
-- **L'empreinte** (`app/reuse.py`) : avec `layout`, elle compte le moteur, `OCR_PIPELINE_VERSION`, le DPI, les seuils des
-  régions et des pages scannées ; avec `tesseract`, elle est exactement ce qu'elle était.
+- **L'empreinte** (`app/reuse.py`) : elle compte `OCR_PIPELINE_VERSION`, le DPI, les seuils des régions et des pages
+  scannées, le score minimal de l'OCR et les descriptions.
 
-**Activé par défaut là où Muffin est déployé** : `OCR_ENGINE: layout` dans `helm/values/common-values.yaml` et dans
-`docker-compose.yaml` (où `worker-maboulangerie` démarre avec le reste), alors que le **défaut du
-code reste `tesseract`** - un déploiement qui ne configure rien ne change pas. Le réglage doit être **le même dans les trois
-pods de cette image** (extraction, enrichissement, reconstruction d'index) : le découpage et le résumé tournent dans le pod
+**Il n'y a plus d'autre moteur** : liteparse ne lance jamais d'OCR (ni Tesseract, ni `OCR_ENGINE`), et une instance sans
+`MABOULANGERIE_URL` ne lit pas ses scans. `worker-maboulangerie` démarre avec le reste dans `docker-compose.yaml`. Les
+réglages `OCR_READ_TABLES_AS_TEXT` et `CAPTION_ENABLED` doivent être **les mêmes dans les trois pods de cette image** (extraction, enrichissement, reconstruction d'index) : le découpage et le résumé tournent dans le pod
 d'enrichissement et calculent leur empreinte (#300) à partir de celle de l'extraction ; un pod en désaccord casse la
 réutilisation des résultats d'un même fichier, sans erreur (`tests/test_ocr_engine_deployed.py` le vérifie). Le worker
-`maboulangerie` est monté par KEDA quand sa queue se remplit. Pour lire les pages avec liteparse seul : `OCR_ENGINE: tesseract`
-dans les trois pods.
+`maboulangerie` est monté par KEDA quand sa queue se remplit.
 
 Si le worker ne répond pas (absent, ou KEDA qui monte depuis zéro), une page attend `OCR_STAGE_TIMEOUT_SECONDS` (15 min)
 puis le fichier échoue : il n'y a pas de repli. Voir les lignes `WARNING` de la tâche.
@@ -294,8 +292,7 @@ Ce que le socle (#405) pose, dans `app/ocr/` :
 - `pages.py` : l'image d'une page passe des uns aux autres **par S3** (`ocr-pages/{document}/page-{n}.png`, à part de
   `screenshots/`), jamais par Redis : un message ne porte qu'une clé et de petits JSON. Ces images sont temporaires,
   supprimées à la fin de l'extraction du document (`delete_page_images`).
-- Les réglages `OCR_ENGINE` et suivants (`docs/environment-variables.md`). Avec `OCR_ENGINE=tesseract`, valeur par
-  défaut, le comportement est inchangé.
+- Les réglages `OCR_*` (`docs/environment-variables.md`).
 
 ## Entités : où elles sont dans le texte (#352)
 
