@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useAdminGuardrails } from '../composables/useAdminGuardrails'
 import { useAssistants } from '../composables/useAssistants'
+import { useGroups } from '../composables/useGroups'
 import type { Guardrail, GuardrailDraft, GuardrailType } from '../types/guardrail'
 import {
   BUILTINS,
@@ -25,13 +26,15 @@ const draft = reactive<GuardrailDraft>(emptyDraft())
 // Ce qu'on tape n'est pas ce qu'on envoie : des listes en lignes, des motifs avec un essai en direct.
 const termsText = ref('')
 const categoriesText = ref('')
-const groupsText = ref('')
 const sample = ref('')
 const message = ref<string | null>(null)
 const saving = ref(false)
 
+const { groups, refreshGroups } = useGroups()
+
 onMounted(() => {
   if (!assistants.value.length) void refreshAssistants()
+  void refreshGroups()
 })
 
 watch(
@@ -40,7 +43,6 @@ watch(
     Object.assign(draft, guardrail ? draftOf(guardrail) : emptyDraft())
     termsText.value = (draft.config.terms ?? []).join('\n')
     categoriesText.value = (draft.config.categories ?? []).join(', ')
-    groupsText.value = draft.scopeGroups.join(', ')
   },
   { immediate: true },
 )
@@ -96,7 +98,6 @@ async function submit() {
   message.value = null
   draft.config.terms = splitList(termsText.value)
   draft.config.categories = splitList(categoriesText.value)
-  draft.scopeGroups = splitList(groupsText.value)
   const body: GuardrailDraft = { ...draft, config: cleanConfig(draft.type, draft.config) }
   const refusal = await save(body, props.guardrail?.id)
   saving.value = false
@@ -264,10 +265,13 @@ async function submit() {
         <input id="gr-critical" v-model="draft.critical" type="checkbox" />
         <label class="fr-label" for="gr-critical">Critique : s’il ne peut pas répondre, la demande s’arrête, même en « laisser passer »</label>
       </div>
-      <div class="guardrail-form__field">
-        <label for="gr-groups">Groupes concernés (séparés par des virgules ; vide avec aucun assistant : tout le monde)</label>
-        <input id="gr-groups" v-model="groupsText" class="fr-input" type="text" />
-      </div>
+      <fieldset v-if="groups.length" class="guardrail-form__field">
+        <legend class="guardrail-form__sub">Groupes concernés (vide avec aucun assistant : tout le monde)</legend>
+        <div v-for="group in groups" :key="group.id" class="fr-checkbox-group">
+          <input :id="`gr-group-${group.id}`" v-model="draft.scopeGroups" type="checkbox" :value="group.id" />
+          <label class="fr-label" :for="`gr-group-${group.id}`">{{ group.name }}</label>
+        </div>
+      </fieldset>
       <fieldset v-if="assistants.length" class="guardrail-form__field">
         <legend class="guardrail-form__sub">Assistants concernés</legend>
         <div v-for="assistant in assistants" :key="assistant.id" class="fr-checkbox-group">

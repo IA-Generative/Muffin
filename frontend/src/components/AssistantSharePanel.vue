@@ -81,7 +81,7 @@ async function togglePublic(event: Event) {
       <div class="assistant-share__row">
         <select v-model="kind" class="fr-select" aria-label="Partager avec">
           <option value="user">Une personne (email)</option>
-          <option value="group">Un groupe Keycloak</option>
+          <option value="group">Un groupe</option>
           <option v-if="muffinGroups.length" value="muffin-group">Un de mes groupes</option>
         </select>
         <select v-if="kind === 'muffin-group'" v-model="groupId" class="fr-select" aria-label="Groupe">

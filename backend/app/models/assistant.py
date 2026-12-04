@@ -58,10 +58,6 @@ class Assistant(UUIDMixin, TimestampMixin, Base):
     a2a_token_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
     # The first characters of the token, to recognise it by - never enough to use it.
     a2a_token_prefix: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    # The owner's groups when the token was last (re)made - a call with it has no session to read them from live, the
-    # same tradeoff as ApiKey.owner_groups. Muffin's own groups are not frozen here: looked up live at each call
-    # (GroupRepository), as for a personal API key.
-    a2a_owner_groups: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
 
     shares: Mapped[list["AssistantShare"]] = relationship(back_populates="assistant", cascade="all, delete-orphan")

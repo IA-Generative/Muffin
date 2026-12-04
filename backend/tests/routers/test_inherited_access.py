@@ -6,11 +6,13 @@ from sqlalchemy import delete
 
 from app.core.security import worker_auth
 from app.core.security.factory import get_current_user
-from app.core.sharing import hash_identifier, normalize_email, normalize_group
+from app.core.sharing import hash_identifier, normalize_email
 from app.db import async_session_factory
 from app.main import app
 from app.models.collection import Collection
+from app.models.group import Group
 from app.repositories.collection_repository import CollectionRepository
+from app.repositories.group_repository import GroupRepository
 from tests.routers.test_collections import _as_user
 from tests.routers.test_internal_runs import API_KEY, _headers
 
@@ -22,6 +24,7 @@ async def client():
         yield async_client
     async with async_session_factory() as session:
         await session.execute(delete(Collection))
+        await session.execute(delete(Group))
         await session.commit()
     app.dependency_overrides.pop(get_current_user, None)
 
@@ -57,11 +60,15 @@ async def _share_with_user(client: AsyncClient, collection_id: str, user_id: str
         await session.commit()
 
 
-async def _share_with_group(client: AsyncClient, collection_id: str, group: str) -> None:
-    await client.post(f"/api/collections/{collection_id}/shares", json={"subject_type": "group", "identifier": group})
+async def _share_with_group(client: AsyncClient, collection_id: str) -> str:
+    """Shares with a new group of Muffin, owned by the sharer; returns its id."""
     async with async_session_factory() as session:
-        await CollectionRepository(session).resolve_pending_group_shares(hash_identifier(normalize_group(group)), group)
+        group = await GroupRepository(session).create("owner", "Équipe", "")
         await session.commit()
+    await client.post(
+        f"/api/collections/{collection_id}/shares", json={"subject_type": "group", "group_id": str(group.id)}
+    )
+    return str(group.id)
 
 
 async def _readable_names(client: AsyncClient) -> set[str]:
@@ -124,9 +131,9 @@ class TestUserShare:
 class TestGroupShare:
     async def test_group_share_on_a_parent_reaches_descendants_for_members_only(self, client):
         tree = await _tree(client)
-        await _share_with_group(client, tree["root"], "/team")
+        group_id = await _share_with_group(client, tree["root"])
 
-        _as("member", groups=["/team"])
+        _as("member", groups=[group_id])
         assert await _readable_names(client) == {"Root", "Child", "Grandchild", "Sibling"}
 
         _as("outsider", groups=["/other-team"])

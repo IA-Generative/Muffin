@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // Ajouter ou modifier un serveur MCP ou A2A : son protocole, son adresse (publique), son accès, et qui peut utiliser ses outils.
-import { computed, reactive } from 'vue'
-import { useCurrentUser } from '../composables/useCurrentUser'
+import { computed, onMounted, reactive } from 'vue'
+import { useGroups } from '../composables/useGroups'
 import { useTools } from '../composables/useTools'
 import type { ToolServer, ToolServerDraft } from '../types/tool'
 
@@ -9,7 +9,8 @@ const props = defineProps<{ server: ToolServer | null }>()
 const emit = defineEmits<{ saved: [server: ToolServer]; cancel: [] }>()
 
 const { saveServer, toolError } = useTools()
-const { user } = useCurrentUser()
+const { groups: myGroups, refreshGroups } = useGroups()
+onMounted(refreshGroups)
 
 const draft = reactive<ToolServerDraft>({
   name: props.server?.name ?? '',
@@ -21,8 +22,6 @@ const draft = reactive<ToolServerDraft>({
   groupIds: [...(props.server?.groupIds ?? [])],
 })
 
-// On ne partage qu'avec les groupes dont on fait partie.
-const myGroups = computed(() => user.value?.groups ?? [])
 const missingToken = computed(() => draft.authMode === 'bearer' && !draft.token && !props.server?.hasToken)
 const problems = computed(() => {
   const list: string[] = []
@@ -114,9 +113,9 @@ async function submit() {
         <label class="fr-label" for="vis-groups">Les membres de certains de mes groupes</label>
       </div>
       <ul v-if="draft.visibility === 'groups'" class="tool-form__choices">
-        <li v-for="group in myGroups" :key="group" class="fr-checkbox-group">
-          <input :id="`tool-group-${group}`" v-model="draft.groupIds" type="checkbox" :value="group" />
-          <label class="fr-label" :for="`tool-group-${group}`">{{ group }}</label>
+        <li v-for="group in myGroups" :key="group.id" class="fr-checkbox-group">
+          <input :id="`tool-group-${group.id}`" v-model="draft.groupIds" type="checkbox" :value="group.id" />
+          <label class="fr-label" :for="`tool-group-${group.id}`">{{ group.name }}</label>
         </li>
         <li v-if="!myGroups.length" class="tool-form__hint">Vous ne faites partie d’aucun groupe.</li>
       </ul>

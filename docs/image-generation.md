@@ -35,7 +35,7 @@ part la description (vers le fournisseur choisi par l'administrateur) et ce qu'i
 | Taille, qualité | Taille par défaut (`1024x1024`, `auto`…) et qualité (`low`, `medium`, `high`, `standard`, `hd`, `auto`) ; vide : celle du modèle. |
 | Images par personne et par jour | Quota (UTC), `20` par défaut. |
 | Poids maximal d'une image | `8` Mo par défaut, borné par `IMAGES_MAX_BYTES_LIMIT`. |
-| Groupes autorisés | Groupes Keycloak ou de Muffin ; vide : tout le monde. Un administrateur peut toujours générer. |
+| Groupes autorisés | Groupes de Muffin ; vide : tout le monde. Un administrateur peut toujours générer. |
 
 La liste des modèles du fournisseur (`GET {adresse}/models`) n'est pas proposée : le modèle se saisit.
 

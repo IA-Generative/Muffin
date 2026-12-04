@@ -15,9 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import ApiKeySettings, AssistantSettings
 from app.core.api_keys import candidate_hashes, generate_key, hash_key, is_well_formed, visible_prefix
 from app.core.security.factory import RequestContext
-from app.core.sharing import hash_identifier, mask_email, mask_group, normalize_email, normalize_group
+from app.core.sharing import hash_identifier, mask_email, normalize_email
 from app.models.assistant import Assistant
-from app.models.collection import CollectionVisibility, ShareSubjectType
+from app.models.collection import CollectionVisibility
 from app.repositories.assistant_repository import AssistantRepository
 from app.repositories.collection_repository import CollectionRepository
 from app.repositories.group_repository import GroupRepository
@@ -198,7 +198,6 @@ class AssistantService:
                 # working as though it still were one.
                 assistant.a2a_token_hash = None
                 assistant.a2a_token_prefix = None
-                assistant.a2a_owner_groups = []
             assistant.version += 1
             await self.db.commit()
             await self.db.refresh(assistant)
@@ -275,12 +274,8 @@ class AssistantService:
                     assistant.id, group.id, group.name, create.permission
                 )
             else:
-                if create.subject_type == ShareSubjectType.USER:
-                    normalized = normalize_email(create.identifier)
-                    hint = mask_email(normalized)
-                else:
-                    normalized = normalize_group(create.identifier)
-                    hint = mask_group(normalized)
+                normalized = normalize_email(create.identifier)
+                hint = mask_email(normalized)
                 share = await self.assistants.create_share(
                     assistant.id, create.subject_type, hash_identifier(normalized), hint, create.permission
                 )
@@ -379,11 +374,7 @@ class AssistantService:
         peppers = _api_key_settings.peppers
         if not peppers or assistant.a2a_token_hash not in candidate_hashes(token, peppers):
             return None
-        groups = list(
-            dict.fromkeys(
-                [*assistant.a2a_owner_groups, *await GroupRepository(self.db).group_ids_of(assistant.owner_id)]
-            )
-        )
+        groups = await GroupRepository(self.db).group_ids_of(assistant.owner_id)
         return RequestContext(user_id=assistant.owner_id, email=None, roles=["user"], is_admin=False, groups=groups)
 
     async def new_a2a_token(self, assistant_id: uuid.UUID, user: RequestContext) -> AssistantA2ATokenOut:
@@ -398,7 +389,6 @@ class AssistantService:
         assistant.expose_as_a2a = True
         assistant.a2a_token_hash = hash_key(token, version, pepper)
         assistant.a2a_token_prefix = visible_prefix(token, A2A_TOKEN_PREFIX)
-        assistant.a2a_owner_groups = list(user.groups)
         await self.db.commit()
         logger.info(f"Assistant {assistant.id} got a new A2A token, made by {user.user_id}")
         return AssistantA2ATokenOut(token_prefix=assistant.a2a_token_prefix, token=token)
@@ -409,7 +399,6 @@ class AssistantService:
         if assistant.a2a_token_hash is not None:
             assistant.a2a_token_hash = None
             assistant.a2a_token_prefix = None
-            assistant.a2a_owner_groups = []
             await self.db.commit()
             logger.info(f"Assistant {assistant.id}'s A2A token revoked by {user.user_id}")
         return await self.get(assistant_id, user)

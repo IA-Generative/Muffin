@@ -16,12 +16,6 @@ def normalize_email(email: str) -> str:
     return email.strip().lower()
 
 
-def normalize_group(group: str) -> str:
-    # The exact path/name Keycloak puts in the token's `groups` claim (e.g. "/engineering"),
-    # not a free-form label - only case is normalized, the rest must match verbatim.
-    return group.strip().lower()
-
-
 def hash_identifier(value: str) -> str:
     """HMAC-SHA256, not a plain hash: emails and group names have too little entropy to resist
     a dictionary attack against a leaked hash column with a bare SHA256. The pepper (server-side

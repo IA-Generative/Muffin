@@ -3,11 +3,13 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
 
 from app.core.security.factory import get_current_user
-from app.core.sharing import hash_identifier, normalize_email, normalize_group
+from app.core.sharing import hash_identifier, normalize_email
 from app.db import async_session_factory
 from app.main import app
 from app.models.collection import Collection
+from app.models.group import Group
 from app.repositories.collection_repository import CollectionRepository
+from app.repositories.group_repository import GroupRepository
 from tests.routers.test_collections import _as_user
 
 
@@ -17,6 +19,7 @@ async def client():
         yield async_client
     async with async_session_factory() as session:
         await session.execute(delete(Collection))
+        await session.execute(delete(Group))
         await session.commit()
     app.dependency_overrides.pop(get_current_user, None)
 
@@ -155,21 +158,10 @@ async def test_user_share_resolves_to_active_when_the_invited_email_logs_in(clie
 async def test_group_share_resolves_to_active_for_a_member_of_that_group(client):
     app.dependency_overrides[get_current_user] = _as_user("owner", "owner@example.com")
     created = (await client.post("/api/collections")).json()
-    await client.post(
-        f"/api/collections/{created['id']}/shares",
-        json={"subject_type": "group", "identifier": "/muffin-dev-team"},
-    )
+    group_id = await _a_group()
+    await client.post(f"/api/collections/{created['id']}/shares", json={"subject_type": "group", "group_id": group_id})
 
-    async with async_session_factory() as session:
-        repository = CollectionRepository(session)
-        await repository.resolve_pending_group_shares(
-            hash_identifier(normalize_group("/muffin-dev-team")), "/muffin-dev-team"
-        )
-        await session.commit()
-
-    app.dependency_overrides[get_current_user] = _as_user(
-        "team-member", "member@example.com", groups=["/muffin-dev-team"]
-    )
+    app.dependency_overrides[get_current_user] = _as_user("team-member", "member@example.com", groups=[group_id])
     listed = (await client.get("/api/collections")).json()
     assert listed["total"] == 1
 
@@ -177,17 +169,8 @@ async def test_group_share_resolves_to_active_for_a_member_of_that_group(client)
 async def test_group_share_does_not_grant_access_to_a_non_member(client):
     app.dependency_overrides[get_current_user] = _as_user("owner", "owner@example.com")
     created = (await client.post("/api/collections")).json()
-    await client.post(
-        f"/api/collections/{created['id']}/shares",
-        json={"subject_type": "group", "identifier": "/muffin-dev-team"},
-    )
-
-    async with async_session_factory() as session:
-        repository = CollectionRepository(session)
-        await repository.resolve_pending_group_shares(
-            hash_identifier(normalize_group("/muffin-dev-team")), "/muffin-dev-team"
-        )
-        await session.commit()
+    group_id = await _a_group()
+    await client.post(f"/api/collections/{created['id']}/shares", json={"subject_type": "group", "group_id": group_id})
 
     app.dependency_overrides[get_current_user] = _as_user("outsider", "outsider@example.com", groups=["/other-team"])
     listed = (await client.get("/api/collections")).json()
@@ -205,3 +188,11 @@ async def test_create_share_is_unavailable_without_a_configured_pepper(client, m
     )
 
     assert response.status_code == 503
+
+
+async def _a_group(owner: str = "owner") -> str:
+    """A group of Muffin (the only kind there is): shares point to its id, and so do the groups of a user."""
+    async with async_session_factory() as session:
+        group = await GroupRepository(session).create(owner, "Équipe", "")
+        await session.commit()
+        return str(group.id)

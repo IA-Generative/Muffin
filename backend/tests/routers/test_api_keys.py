@@ -173,14 +173,13 @@ async def test_a_key_that_does_not_exist_cannot_be_revoked(client):
 
 async def test_a_key_stands_for_its_owner_and_is_never_an_administrator(client):
     app.dependency_overrides[get_current_user] = lambda: RequestContext(
-        user_id="alice", email="alice@example.com", roles=["admin"], is_admin=True, groups=["/rh"]
+        user_id="alice", email="alice@example.com", roles=["admin"], is_admin=True
     )
     created = await _create(client)
 
     context = await _authenticate(created["key"])
 
     assert (context.user_id, context.email, context.is_admin) == ("alice", "alice@example.com", False)
-    assert "/rh" in context.groups
     assert context.access_token is None
 
 
@@ -198,16 +197,13 @@ async def test_the_muffin_groups_of_the_owner_are_looked_up_at_each_call(client)
     assert group_id in (await _authenticate(created["key"])).groups
 
 
-async def test_what_a_key_knows_of_its_owner_is_refreshed_when_they_log_in(client):
-    app.dependency_overrides[get_current_user] = _as_user("alice", groups=["/rh"])
+async def test_the_email_a_key_knows_of_its_owner_is_refreshed_when_they_log_in(client):
+    app.dependency_overrides[get_current_user] = _as_user("alice")
     created = await _create(client)
     async with async_session_factory() as db:
-        await ApiKeyService(db).refresh_owner("alice", "new@example.com", ["/finance"])
+        await ApiKeyService(db).refresh_owner("alice", "new@example.com")
 
-    context = await _authenticate(created["key"])
-
-    assert context.email == "new@example.com"
-    assert context.groups == ["/finance"]
+    assert (await _authenticate(created["key"])).email == "new@example.com"
 
 
 # --- presenting a key ---
