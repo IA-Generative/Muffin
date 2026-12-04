@@ -22,11 +22,15 @@ class GroupSyncOut(BaseModel):
 class GroupCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=1000)
+    # The group it sits in: the members of this one are reached by what is shared with the parent.
+    parent_id: uuid.UUID | None = None
 
 
 class GroupUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=1000)
+    # Sent as null, it takes the group out of its parent; left out, it stays where it is.
+    parent_id: uuid.UUID | None = None
 
 
 class GroupOut(BaseModel):
@@ -35,6 +39,7 @@ class GroupOut(BaseModel):
     description: str
     # Where it comes from: made here, or copied from Open WebUI (#453) - then only the synchronisation changes it.
     source: str
+    parent_id: uuid.UUID | None = None
     is_owner: bool
     # May rename it, delete it and manage its members: its owner or an administrator - never a copied group.
     can_manage: bool

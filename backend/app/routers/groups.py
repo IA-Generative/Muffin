@@ -14,6 +14,7 @@ from app.services.group_service import (
     GroupNotManageableError,
     GroupReadOnlyError,
     GroupService,
+    InvalidParentError,
     MemberNotFoundError,
 )
 
@@ -31,6 +32,8 @@ UserDep = Annotated[RequestContext, Depends(get_current_user)]
 def _http_error(error: Exception) -> HTTPException:
     if isinstance(error, GroupNotFoundError):
         return HTTPException(status.HTTP_404_NOT_FOUND, "Group not found")
+    if isinstance(error, InvalidParentError):
+        return HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "This group cannot be the parent")
     if isinstance(error, MemberNotFoundError):
         return HTTPException(status.HTTP_404_NOT_FOUND, "Member not found")
     if isinstance(error, GroupNotManageableError):
@@ -51,7 +54,10 @@ async def list_groups(user: UserDep, service: ServiceDep) -> list[GroupOut]:
 
 @router.post("", summary="Make a group, owned by the caller", status_code=status.HTTP_201_CREATED)
 async def create_group(data: GroupCreate, user: UserDep, service: ServiceDep) -> GroupOut:
-    return await service.create_group(user, data)
+    try:
+        return await service.create_group(user, data)
+    except InvalidParentError as error:
+        raise _http_error(error) from error
 
 
 @router.get("/{group_id}", summary="A group the caller owns or is in")
@@ -66,7 +72,7 @@ async def get_group(group_id: uuid.UUID, user: UserDep, service: ServiceDep) -> 
 async def update_group(group_id: uuid.UUID, data: GroupUpdate, user: UserDep, service: ServiceDep) -> GroupOut:
     try:
         return await service.update_group(group_id, user, data)
-    except (GroupNotFoundError, GroupNotManageableError, GroupReadOnlyError) as error:
+    except (GroupNotFoundError, GroupNotManageableError, GroupReadOnlyError, InvalidParentError) as error:
         raise _http_error(error) from error
 
 
