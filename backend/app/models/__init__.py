@@ -63,6 +63,7 @@ from app.models.owui_sync_run import OwuiSyncRun
 from app.models.prompt import PromptVersion, RunPromptUsage
 from app.models.qa import QaOrigin, QaPair
 from app.models.report import Report, ReportStatus, ReportType
+from app.models.role import Role, RoleName, UserRole
 from app.models.routine import Routine, RoutineRun, RoutineSettings
 from app.models.run import Run, RunEvent, RunStatus
 from app.models.source import MessageSource, Source
@@ -75,6 +76,9 @@ from app.models.user_memory import MemoryKind, MemoryOrigin, UserMemory, UserMem
 from app.models.voice import VoiceEngineSettings
 
 __all__ = [
+    "Role",
+    "RoleName",
+    "UserRole",
     "ApiKey",
     "Assistant",
     "AssistantShare",
