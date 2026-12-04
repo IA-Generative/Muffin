@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { type ImageSettingsDraft, type ImageTestResult, useAdminImages } from '../composables/useAdminImages'
+import { useGroups } from '../composables/useGroups'
 
 const { settings, isLoading, error, loadImageSettings, saveImageSettings, testImageSettings } = useAdminImages()
+const { groups, refreshGroups } = useGroups()
 
 const MIB = 1024 * 1024
 const QUALITIES = ['', 'auto', 'low', 'medium', 'high', 'standard', 'hd']
@@ -20,15 +22,17 @@ const draft = reactive<ImageSettingsDraft>({
   maxImageBytes: 8 * MIB,
   allowedGroups: [],
 })
-// La taille se règle en Mo, les groupes en une liste séparée par des virgules : ce qu'on tape n'est pas ce qu'on envoie.
+// La taille se règle en Mo : ce qu'on tape n'est pas ce qu'on envoie.
 const maxMib = ref(8)
-const groupsText = ref('')
 const saved = ref(false)
 const testing = ref(false)
 const testResult = ref<ImageTestResult | null>(null)
 const testUnreachable = ref(false)
 
-onMounted(loadImageSettings)
+onMounted(() => {
+  void loadImageSettings()
+  void refreshGroups()
+})
 
 watch(
   settings,
@@ -45,7 +49,7 @@ watch(
     draft.quality = value.quality ?? ''
     draft.dailyLimit = value.dailyLimit
     maxMib.value = Math.round((value.maxImageBytes / MIB) * 10) / 10
-    groupsText.value = value.allowedGroups.join(', ')
+    draft.allowedGroups = [...value.allowedGroups]
   },
   { immediate: true },
 )
@@ -59,10 +63,6 @@ const keyHint = computed(() => {
 
 async function save() {
   draft.maxImageBytes = Math.round(maxMib.value * MIB)
-  draft.allowedGroups = groupsText.value
-    .split(',')
-    .map((group) => group.trim())
-    .filter(Boolean)
   saved.value = await saveImageSettings(draft)
   if (saved.value) setTimeout(() => (saved.value = false), 2000)
 }
@@ -178,13 +178,16 @@ async function test() {
         </div>
       </div>
 
-      <div class="admin-card__field">
-        <label for="img-groups">Groupes autorisés</label>
-        <input id="img-groups" v-model="groupsText" class="fr-input" type="text" autocomplete="off" placeholder="Vide : tout le monde" />
+      <fieldset class="admin-card__field">
+        <legend>Groupes autorisés</legend>
+        <div v-for="group in groups" :key="group.id" class="fr-checkbox-group">
+          <input :id="`img-group-${group.id}`" v-model="draft.allowedGroups" type="checkbox" :value="group.id" />
+          <label class="fr-label" :for="`img-group-${group.id}`">{{ group.name }}</label>
+        </div>
         <p class="admin-card__hint">
-          Noms de groupes séparés par des virgules. Un administrateur peut toujours générer des images.
+          Aucun groupe coché : tout le monde. Un administrateur peut toujours générer des images.
         </p>
-      </div>
+      </fieldset>
 
       <div class="admin-card__footer">
         <span v-if="saved" class="admin-card__saved">Enregistré</span>

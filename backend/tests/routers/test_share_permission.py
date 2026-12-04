@@ -5,11 +5,13 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
 
 from app.core.security.factory import get_current_user
-from app.core.sharing import hash_identifier, normalize_email, normalize_group
+from app.core.sharing import hash_identifier, normalize_email
 from app.db import async_session_factory
 from app.main import app
 from app.models.collection import Collection
+from app.models.group import Group
 from app.repositories.collection_repository import CollectionRepository
+from app.repositories.group_repository import GroupRepository
 from app.services.collection_service import CollectionNotEditableError, CollectionNotFoundError
 from app.services.editing_rights import require_editable_collection
 from tests.routers.test_collections import _as_user
@@ -21,6 +23,7 @@ async def client():
         yield async_client
     async with async_session_factory() as session:
         await session.execute(delete(Collection))
+        await session.execute(delete(Group))
         await session.commit()
     app.dependency_overrides.pop(get_current_user, None)
 
@@ -115,17 +118,13 @@ async def test_only_the_owner_changes_a_share(client):
 async def test_a_group_share_that_writes_reaches_the_members_of_the_group(client):
     app.dependency_overrides[get_current_user] = _as_user("owner", "owner@example.com")
     created = (await client.post("/api/collections")).json()
+    group_id = await _a_group()
     await client.post(
         f"/api/collections/{created['id']}/shares",
-        json={"subject_type": "group", "identifier": "/muffin-dev-team", "permission": "write"},
+        json={"subject_type": "group", "group_id": group_id, "permission": "write"},
     )
-    async with async_session_factory() as session:
-        await CollectionRepository(session).resolve_pending_group_shares(
-            hash_identifier(normalize_group("/muffin-dev-team")), "/muffin-dev-team"
-        )
-        await session.commit()
 
-    assert await _can_edit(created["id"], "member", groups=["/muffin-dev-team"]) is True
+    assert await _can_edit(created["id"], "member", groups=[group_id]) is True
     assert await _can_edit(created["id"], "outsider", groups=["/other"]) is False
 
 
@@ -149,3 +148,11 @@ async def test_an_administrator_may_change_what_they_can_see_not_what_they_canno
 
     assert await _can_edit(created["id"], "julie-sub", is_admin=True) is True
     assert await _can_edit(created["id"], "stranger", is_admin=True) is False
+
+
+async def _a_group(owner: str = "owner") -> str:
+    """A group of Muffin (the only kind there is): shares point to its id, and so do the groups of a user."""
+    async with async_session_factory() as session:
+        group = await GroupRepository(session).create(owner, "Équipe", "")
+        await session.commit()
+        return str(group.id)

@@ -14,7 +14,7 @@ from app.core.security.claims import extract_identity
 from app.core.security.factory import RequestContext, get_current_user
 from app.core.security.keycloak_client import keycloak_openid, session_store
 from app.core.security.session import PendingAuth
-from app.core.sharing import SharingNotConfiguredError, hash_identifier, normalize_email, normalize_group
+from app.core.sharing import SharingNotConfiguredError, hash_identifier, normalize_email
 from app.db import get_db
 from app.repositories.assistant_repository import AssistantRepository
 from app.repositories.collection_repository import CollectionRepository
@@ -63,7 +63,7 @@ def _clear_session_cookie(response: Response) -> None:
 
 
 async def _resolve_pending_shares(db: AsyncSession, identity: dict) -> None:
-    """Promotes any PENDING collection share invited under this identity's email or groups to
+    """Promotes any PENDING collection share invited under this identity's email to
     ACTIVE - and any invitation to a group made under their email to a member (#455) - passive
     resolution, never a lookup the owner who created the invitation (or anyone else) can trigger or
     observe. See app/core/sharing.py. Best-effort: a login must never fail because of this, so any
@@ -75,10 +75,6 @@ async def _resolve_pending_shares(db: AsyncSession, identity: dict) -> None:
             await repository.resolve_pending_user_shares(email_hash, identity["user_id"])
             await GroupRepository(db).resolve_pending_members(email_hash, identity["user_id"])
             await AssistantRepository(db).resolve_pending_user_shares(email_hash, identity["user_id"])
-        for group in identity.get("groups") or []:
-            group_hash = hash_identifier(normalize_group(group))
-            await repository.resolve_pending_group_shares(group_hash, group)
-            await AssistantRepository(db).resolve_pending_group_shares(group_hash, group)
         await db.commit()
     except SharingNotConfiguredError:
         pass
@@ -140,11 +136,11 @@ async def callback(code: str, state: str, db: Annotated[AsyncSession, Depends(ge
     if identity is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Could not resolve identity")
 
-    # Every browser login is the one moment a pending collection-share invitation (by email or by
-    # one of this identity's groups) can be resolved to ACTIVE - see app/core/sharing.py.
+    # Every browser login is the one moment a pending collection-share invitation (by email) can be resolved to ACTIVE -
+    # see app/core/sharing.py.
     await _resolve_pending_shares(db, identity)
-    # What the personal API keys of this user know of them - their email and groups in Keycloak - is what they are now.
-    await ApiKeyService(db).refresh_owner(identity["user_id"], identity.get("email"), list(identity.get("groups", [])))
+    # What the personal API keys of this user know of them - their email - is what it is now.
+    await ApiKeyService(db).refresh_owner(identity["user_id"], identity.get("email"))
 
     session_id = _session_store.create_session(identity, token_response)
     response = RedirectResponse(

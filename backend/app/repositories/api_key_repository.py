@@ -21,7 +21,6 @@ class ApiKeyRepository:
         scopes: list[str],
         expires_at: datetime,
         owner_email: str | None,
-        owner_groups: list[str],
     ) -> ApiKey:
         key = ApiKey(
             user_id=user_id,
@@ -31,7 +30,6 @@ class ApiKeyRepository:
             scopes=scopes,
             expires_at=expires_at,
             owner_email=owner_email,
-            owner_groups=owner_groups,
         )
         self.db.add(key)
         await self.db.flush()
@@ -71,10 +69,8 @@ class ApiKeyRepository:
             .values(last_used_at=now)
         )
 
-    async def refresh_owner(self, user_id: str, email: str | None, groups: list[str]) -> None:
+    async def refresh_owner(self, user_id: str, email: str | None) -> None:
         """What the keys of this user know of them, as they are now - called whenever they log in."""
         await self.db.execute(
-            update(ApiKey)
-            .where(ApiKey.user_id == user_id, ApiKey.revoked_at.is_(None))
-            .values(owner_email=email, owner_groups=groups)
+            update(ApiKey).where(ApiKey.user_id == user_id, ApiKey.revoked_at.is_(None)).values(owner_email=email)
         )

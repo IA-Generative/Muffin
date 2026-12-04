@@ -614,16 +614,3 @@ class CollectionRepository:
             )
             .values(status=ShareStatus.ACTIVE, subject_id=user_id, invited_identifier_hash=None)
         )
-
-    async def resolve_pending_group_shares(self, group_hash: str, group_id: str) -> None:
-        """Same as resolve_pending_user_shares, one call per group in the token's `groups`
-        claim (see RequestContext.groups)."""
-        await self.db.execute(
-            update(CollectionShare)
-            .where(
-                CollectionShare.subject_type == ShareSubjectType.GROUP,
-                CollectionShare.status == ShareStatus.PENDING,
-                CollectionShare.invited_identifier_hash == group_hash,
-            )
-            .values(status=ShareStatus.ACTIVE, subject_id=group_id, invited_identifier_hash=None)
-        )
