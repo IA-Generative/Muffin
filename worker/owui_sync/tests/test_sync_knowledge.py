@@ -187,3 +187,34 @@ def test_what_is_wrong_with_the_vectors_goes_with_the_collection(run, vectors):
     body, _ = run([], {"owner": _user("owner", "kc-owner")})
 
     assert body["vector_problems"] and any("another-model" in problem for problem in body["vector_problems"])
+
+
+def test_the_knowledge_base_is_kept_whole_with_its_own_dates(run):
+    import app.owui_client as client
+
+    owui_knowledge = {
+        "id": "kb1",
+        "user_id": "owner",
+        "name": "Procédures",
+        "meta": {"color": "red"},
+        "access_control": None,
+        "created_at": 1_700_000_000,
+        "updated_at": 1_700_000_500,
+        "files": [{"id": "f1"}],
+        "a_field_of_a_later_version": 7,
+    }
+    model = client.OwuiKnowledge.model_validate(owui_knowledge)
+    assert model.model_dump()["a_field_of_a_later_version"] == 7
+
+    body, _ = run([], {"owner": _user("owner", "kc-owner")})
+
+    assert body["external_created_at"] is None and body["external_updated_at"] is None  # none in this fixture
+    assert "files" not in body["external_data"]
+    assert body["external_data"]["name"] == "Procédures"
+
+
+def test_the_dates_open_webui_gives_are_read_in_seconds_or_in_nanoseconds():
+    assert tasks.from_epoch(1_700_000_000) == "2023-11-14T22:13:20+00:00"
+    assert tasks.from_epoch(1_700_000_000_000) == "2023-11-14T22:13:20+00:00"
+    assert tasks.from_epoch(1_700_000_000_000_000_000) == "2023-11-14T22:13:20+00:00"
+    assert tasks.from_epoch(None) is None

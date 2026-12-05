@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from celery import chord
 from celery.canvas import Signature
 from loguru import logger
+from pydantic import BaseModel
 
 from app.backend_client import backend_client
 from app.celery_app import celery_app
@@ -129,6 +130,24 @@ def _vector_problems(knowledge: OwuiKnowledge, expected_model: str) -> list[str]
 _UNKNOWN_OWNER = "owui:{user_id}"
 
 
+def external_data(model: BaseModel, drop: tuple[str, ...] = ()) -> dict:
+    """What Open WebUI has of an object, whole, to keep in Muffin next to what Muffin uses of it. `drop` leaves out
+    what Muffin holds elsewhere and would only repeat (the files of a knowledge base are documents of their own)."""
+    return {key: value for key, value in model.model_dump(mode="json").items() if key not in drop}
+
+
+def from_epoch(value: int | float | None) -> str | None:
+    """The date Open WebUI gives, as an ISO time. It writes seconds, and nanoseconds in some of its tables: a number
+    too big to be seconds is taken for the smaller unit it would be."""
+    if value is None:
+        return None
+    for unit in (1, 1e3, 1e6, 1e9):
+        seconds = value / unit
+        if seconds < 1e11:  # year 5138 in seconds
+            return datetime.fromtimestamp(seconds, UTC).isoformat()
+    return None
+
+
 @unit_task("app.tasks.sync_knowledge")
 def sync_knowledge(knowledge_id: str) -> dict:
     """Makes Muffin's copy of one Open WebUI knowledge base what Open WebUI has (#453): its name, its owner and
@@ -202,6 +221,9 @@ def sync_knowledge(knowledge_id: str) -> dict:
             "group_external_ids": group_ids,
             "write_group_external_ids": write_group_ids,
             "vector_problems": problems,
+            "external_data": external_data(knowledge, drop=("files",)),
+            "external_created_at": from_epoch(knowledge.created_at),
+            "external_updated_at": from_epoch(knowledge.updated_at),
         },
     )
     if result["unknown_groups"]:
@@ -269,6 +291,10 @@ def sync_knowledge_file(knowledge_id: str, file_id: str) -> dict:
                 }
                 for index, chunk in enumerate(chunks)
             ],
+            # Not `data`: it is the text Open WebUI extracted, which is the page above.
+            "external_data": external_data(file, drop=("data",)),
+            "external_created_at": from_epoch(file.created_at),
+            "external_updated_at": from_epoch(file.updated_at),
         },
     )
     logger.info("File {} synchronised: {}", file.filename, result)

@@ -121,3 +121,31 @@ def test_a_file_in_the_shared_bucket_keeps_the_key_open_webui_gave_it(run, path,
     body, _ = run(OwuiFile(id="f1", user_id="o1", filename="test.pdf", hash="abc", path=path), [OwuiChunk("a", "x")])
 
     assert body["storage_key"] == key
+
+
+def test_the_file_is_kept_whole_but_for_its_text_with_its_own_dates(run):
+    file = OwuiFile.model_validate(
+        {
+            "id": "f1",
+            "user_id": "o1",
+            "filename": "test.pdf",
+            "hash": "abc",
+            "path": "s3://owui-files/f1_test.pdf",
+            "meta": {"content_type": "application/pdf", "size": 12},
+            "data": {"content": "The whole text."},
+            "access_control": None,
+            "created_at": 1_700_000_000,
+            "updated_at": 1_700_000_500,
+        }
+    )
+
+    body, _ = run(file, [])
+
+    assert (body["external_created_at"], body["external_updated_at"]) == (
+        "2023-11-14T22:13:20+00:00",
+        "2023-11-14T22:21:40+00:00",
+    )
+    assert body["external_data"]["meta"] == {"content_type": "application/pdf", "size": 12}
+    assert body["external_data"]["path"] == "s3://owui-files/f1_test.pdf"
+    assert "data" not in body["external_data"]
+    assert "access_control" in body["external_data"]

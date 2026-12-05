@@ -71,6 +71,11 @@ class Collection(UUIDMixin, TimestampMixin, Base):
     # of the other system (#466).
     synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     sync_problems: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
+    # What the other system had of a copy, whole, so that nothing is lost by copying it, and the dates it gave it:
+    # `created_at` and `updated_at` stay those of the row here; the columns are what Muffin uses, this is the rest.
+    external_data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    external_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    external_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     visibility: Mapped[CollectionVisibility] = mapped_column(
         Enum(CollectionVisibility, name="collection_visibility"),
         nullable=False,

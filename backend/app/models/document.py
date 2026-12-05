@@ -49,6 +49,11 @@ class Document(UUIDMixin, TimestampMixin, Base):
     # Made here, or copied from Open WebUI (#453) - then external_id is the id it has there.
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="muffin", server_default="muffin")
     external_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    # What the other system had of a copied file, whole (its meta, path, hash...), and the dates it gave it. The
+    # columns are what Muffin uses, this is the rest; `created_at` and `updated_at` stay those of the row here.
+    external_data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    external_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    external_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # For type=url, name doubles as the URL to fetch. For type=file, the raw
     # bytes live in RustFS under storage_key - name is just the display name.
     name: Mapped[str] = mapped_column(String, nullable=False)
