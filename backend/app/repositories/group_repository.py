@@ -86,7 +86,20 @@ class GroupRepository:
                 select(GroupMember.user_id).where(GroupMember.group_id == group.id, GroupMember.user_id.is_not(None))
             )
         )
-        removed = current - wanted
+        # Someone invited by email who has signed in since is a member by their subject: they stay as long as the
+        # other system still has the email, not only while it has the subject.
+        by_invitation = {
+            user_id
+            for user_id, origin in await self.db.execute(
+                select(GroupMember.user_id, GroupMember.origin_identifier_hash).where(
+                    GroupMember.group_id == group.id,
+                    GroupMember.status == MemberStatus.ACTIVE,
+                    GroupMember.origin_identifier_hash.is_not(None),
+                )
+            )
+            if origin in (pending or {})
+        }
+        removed = current - wanted - by_invitation
         added = wanted - current
         if removed:
             await self.db.execute(
@@ -119,14 +132,24 @@ class GroupRepository:
 
     async def _sync_pending(self, group_id: uuid.UUID, wanted: dict[str, str]) -> int:
         """The invitations of the group are exactly `wanted`: the ones that are gone from the other system go too."""
-        current = set(
+        pending = set(
             await self.db.scalars(
                 select(GroupMember.invited_identifier_hash).where(
                     GroupMember.group_id == group_id, GroupMember.status == MemberStatus.PENDING
                 )
             )
         )
-        gone = current - wanted.keys()
+        # Whoever signed in since is a member already, by that invitation: there is no second one to make.
+        accepted = set(
+            await self.db.scalars(
+                select(GroupMember.origin_identifier_hash).where(
+                    GroupMember.group_id == group_id,
+                    GroupMember.status == MemberStatus.ACTIVE,
+                    GroupMember.origin_identifier_hash.is_not(None),
+                )
+            )
+        )
+        gone = pending - wanted.keys()
         if gone:
             await self.db.execute(
                 delete(GroupMember).where(
@@ -137,10 +160,14 @@ class GroupRepository:
             )
         self.db.add_all(
             GroupMember(
-                group_id=group_id, status=MemberStatus.PENDING, invited_identifier_hash=hashed, display_hint=hint
+                group_id=group_id,
+                status=MemberStatus.PENDING,
+                invited_identifier_hash=hashed,
+                origin_identifier_hash=hashed,
+                display_hint=hint,
             )
             for hashed, hint in sorted(wanted.items())
-            if hashed not in current
+            if hashed not in pending | accepted
         )
         return len(wanted)
 

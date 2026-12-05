@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import storage
 from app.core.security.worker_auth import require_worker_api_key
+from app.core.sharing import SharingNotConfiguredError, hash_identifier, mask_email, normalize_email
 from app.db import get_db
 from app.models.group import ResourceSource
 from app.repositories.collection_repository import CollectionRepository
@@ -30,7 +31,15 @@ def _copied_source(source: ResourceSource) -> ResourceSource:
 async def sync_collection(
     source: ResourceSource, external_id: str, body: CollectionSyncIn, db: Annotated[AsyncSession, Depends(get_db)]
 ) -> CollectionSyncOut:
-    result = await CollectionSyncRepository(db).sync(_copied_source(source), external_id, body)
+    try:
+        pending = {
+            hash_identifier(normalized): (mask_email(normalized), share.permission)
+            for share in body.pending_shares
+            if (normalized := normalize_email(share.email))
+        }
+    except SharingNotConfiguredError as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Sharing is not configured") from error
+    result = await CollectionSyncRepository(db).sync(_copied_source(source), external_id, body, pending)
     await db.commit()
     return CollectionSyncOut(
         id=result.collection.id,

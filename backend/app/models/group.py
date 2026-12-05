@@ -83,6 +83,9 @@ class GroupMember(UUIDMixin, Base):
     )
     # HMAC of the normalised email invited, cleared once the person signed in and the member is active.
     invited_identifier_hash: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    # The hash of the email the synchronisation invited them by, kept once they signed in (unlike the one above): the
+    # next synchronisation still finds them again, and does not drop them to invite them a second time.
+    origin_identifier_hash: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     # "j***@e***.com": what the owner sees of a pending invitation, never the address again.
     display_hint: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at = mapped_column(DateTime(timezone=True), server_default=func.now())

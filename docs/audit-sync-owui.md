@@ -98,6 +98,13 @@ Chaque collection et chaque document copiés gardent, en plus de leurs colonnes,
 
 Les dates d'Open WebUI sont dans `external_created_at` et `external_updated_at`. `created_at` et `updated_at` restent ceux de la ligne dans Muffin : ils disent quand elle a été copiée. Open WebUI écrit des secondes, parfois des nanosecondes ; le worker convertit les deux.
 
+## 5 ter. Les accès d'une base copiée (#594)
+
+- Un lecteur d'Open WebUI sans compte Keycloak n'est plus laissé de côté : il est invité par le hachage de son e-mail (`collection_shares`, statut `pending`), comme un partage fait dans Muffin, et reçoit l'accès à sa première connexion. Un droit d'écriture en plus d'une lecture est copié aussi.
+- `origin_identifier_hash` (sur `collection_shares` et `group_members`) garde le hachage de l'e-mail après la connexion. Sans lui, la synchronisation suivante aurait retiré la personne devenue active, puis l'aurait invitée de nouveau. Le même défaut existait pour les membres de groupes invités par e-mail ; il est corrigé.
+- Lecture pour tout le monde (`*`) : la collection devient publique. L'écriture pour tout le monde, et une écriture sans lecture, ne sont toujours pas copiées (Muffin n'est jamais plus généreux qu'Open WebUI) ; elles sont listées dans `external_data.grants_not_copied` de la collection.
+- Un accès retiré dans Open WebUI est retiré dans Muffin à la synchronisation suivante, invitations comprises.
+
 ## 6. À vérifier avant de décider
 
 - Volumes réels (fichiers, chunks) pour chiffrer #12 et #13.

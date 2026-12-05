@@ -206,6 +206,9 @@ class CollectionShare(UUIDMixin, TimestampMixin, Base):
     subject_id: Mapped[str | None] = mapped_column(String, nullable=True)
     # HMAC-SHA256 of the normalized email/group identifier the owner typed - NULL once ACTIVE.
     invited_identifier_hash: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    # The hash of the email the synchronisation made this share for, kept after the person signed in (unlike the one
+    # above): the next synchronisation still finds it again, and does not drop it to invite the person a second time.
+    origin_identifier_hash: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     # Non-reversible display hint (e.g. "j***@e***.com") computed once at creation time from what
     # the owner just typed in that same request - never reconstituted from the hash afterwards.
     display_hint: Mapped[str] = mapped_column(String, nullable=False)
