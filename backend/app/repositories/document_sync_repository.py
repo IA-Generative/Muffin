@@ -91,6 +91,8 @@ class DocumentSyncRepository:
             document.added_by_user_id, document.added_by_display = data.added_by_user_id, data.added_by_display
             document.status, document.progress, document.error = DocumentStatus.INDEXED, 100, None
 
+        document.external_data = data.external_data
+        document.external_created_at, document.external_updated_at = data.external_created_at, data.external_updated_at
         await self._write_page(document.id, data.text)
         written, removed = await self._write_chunks(document.id, data)
         return DocumentSyncResult(

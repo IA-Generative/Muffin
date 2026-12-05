@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, Field
 
@@ -27,6 +28,10 @@ class CollectionSyncIn(BaseModel):
     # What is wrong with the vectors the other system holds for it - another model or length than it is said to have
     # (#453) - for the administrators' page (#466).
     vector_problems: list[str] = Field(default_factory=list)
+    # The whole of what the other system has of it, and its own dates (what Muffin has no column for is kept there).
+    external_data: dict | None = None
+    external_created_at: datetime | None = None
+    external_updated_at: datetime | None = None
 
 
 class CollectionSyncOut(BaseModel):

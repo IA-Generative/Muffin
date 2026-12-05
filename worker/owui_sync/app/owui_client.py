@@ -66,6 +66,9 @@ class OwuiGroup(_Model):
 
 
 class OwuiFile(_Model):
+    # Whatever else Open WebUI sends is kept: the synchronisation copies the object whole.
+    model_config = ConfigDict(extra="allow")
+
     id: str
     user_id: str | None = None
     filename: str
@@ -78,6 +81,8 @@ class OwuiFile(_Model):
 
 
 class OwuiKnowledge(_Model):
+    model_config = ConfigDict(extra="allow")
+
     id: str
     user_id: str
     name: str

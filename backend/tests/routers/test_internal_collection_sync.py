@@ -325,3 +325,23 @@ async def test_when_a_copy_was_synchronised_and_what_is_wrong_with_its_vectors_a
     await _put(client)
     async with async_session_factory() as session:
         assert (await session.get(Collection, uuid.UUID(first["id"]))).sync_problems is None
+
+
+async def test_what_the_other_system_had_of_a_collection_is_kept_whole_with_its_dates(client):
+    data = {"id": "kb1", "meta": {"color": "red"}, "access_control": None}
+    await _put(
+        client,
+        external_data=data,
+        external_created_at="2023-11-14T22:13:20Z",
+        external_updated_at="2023-11-15T08:00:00Z",
+    )
+    # Run again with another dump: the copy follows it, nothing is added twice.
+    await _put(client, external_data={**data, "meta": {"color": "blue"}}, external_created_at="2023-11-14T22:13:20Z")
+
+    async with async_session_factory() as session:
+        collection = (await session.scalars(select(Collection).where(Collection.external_id == "kb1"))).one()
+    assert collection.external_data["meta"] == {"color": "blue"}
+    assert collection.external_created_at == datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC)
+    assert collection.external_updated_at is None
+    # The row's own dates are those of the copy, not of the other system.
+    assert collection.created_at.year >= 2026

@@ -92,6 +92,12 @@ Ce qui **fonctionne déjà** avec le même Qdrant et le même S3, sans rien chan
 5. #10 : adoption des groupes, au moment d'arrêter la synchro.
 6. #12 : retraitement optionnel, collection par collection.
 
+## 5 bis. Ce que la copie garde d'Open WebUI (#593)
+
+Chaque collection et chaque document copiés gardent, en plus de leurs colonnes, `external_data` : l'objet d'Open WebUI en entier (métadonnées, `access_control`, chemin et `hash` du fichier, champs ajoutés par une version plus récente). Les colonnes servent à Muffin, `external_data` sert à ne rien perdre ; en cas d'écart la colonne gagne. Deux choses n'y sont pas, car Muffin les a déjà : la liste des fichiers d'une base (ce sont des documents) et le texte extrait d'un fichier (`data`, c'est sa page).
+
+Les dates d'Open WebUI sont dans `external_created_at` et `external_updated_at`. `created_at` et `updated_at` restent ceux de la ligne dans Muffin : ils disent quand elle a été copiée. Open WebUI écrit des secondes, parfois des nanosecondes ; le worker convertit les deux.
+
 ## 6. À vérifier avant de décider
 
 - Volumes réels (fichiers, chunks) pour chiffrer #12 et #13.

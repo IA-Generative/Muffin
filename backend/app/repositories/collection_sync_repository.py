@@ -75,6 +75,11 @@ class CollectionSyncRepository:
             collection.settings.reindex_required = False
         collection.visibility = CollectionVisibility.PUBLIC if data.public else CollectionVisibility.PRIVATE
         collection.synced_at, collection.sync_problems = datetime.now(UTC), data.vector_problems or None
+        collection.external_data = data.external_data
+        collection.external_created_at, collection.external_updated_at = (
+            data.external_created_at,
+            data.external_updated_at,
+        )
 
         wanted, unknown_groups = await self._wanted_shares(source, data)
         shares = list(
