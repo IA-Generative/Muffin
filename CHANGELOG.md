@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.49.0-rc](https://github.com/IA-Generative/Muffin/compare/v0.48.0...v0.49.0-rc) (2026-12-05)
+
+
+### Features
+
+* **backend:** ajouter les rôles admin et user avec leurs tables ([a18e28a](https://github.com/IA-Generative/Muffin/commit/a18e28a870569ffdb24f55fb7cf88dd17f76a53e))
+* **backend:** imbriquer les groupes, un partage atteint les groupes dessous ([12b42c1](https://github.com/IA-Generative/Muffin/commit/12b42c1e245977368406bc10a8a364b0d41e4ea1))
+* **groupes:** ne plus lire les groupes du token Keycloak, seulement ceux de Muffin ([ae5ffcd](https://github.com/IA-Generative/Muffin/commit/ae5ffcda67d453bbca334dcb5202a38a48c57082))
+* **mcp:** outil ask, contexte, restriction à des fichiers et ids d'Open WebUI ([5b47a53](https://github.com/IA-Generative/Muffin/commit/5b47a530a9635f7217eb2c31cf2d5549189b92e0))
+* **mcp:** outils list_collections, list_documents et read_document ([cac1276](https://github.com/IA-Generative/Muffin/commit/cac1276a0cff2e4790e504b94234611657b655ed))
+* **ocr:** lire le texte des pages scannées avec le service OCR de Maboulangerie ([aab8569](https://github.com/IA-Generative/Muffin/commit/aab85690d5f5d218f2a6abf81491ef22061bb4bb)), closes [#580](https://github.com/IA-Generative/Muffin/issues/580)
+* **ocr:** pas de repli local quand Maboulangerie lit les pages ([08455c9](https://github.com/IA-Generative/Muffin/commit/08455c9def2671b146272b73ce9a26d10367de86)), closes [#580](https://github.com/IA-Generative/Muffin/issues/580)
+* **sync:** adopter les groupes copiés et changer le propriétaire d'une collection copiée ([ec0f78b](https://github.com/IA-Generative/Muffin/commit/ec0f78b41d67d9b2790f4f528a13699f2853c308))
+* **sync:** copier le propriétaire, le parent et les membres sans sujet des groupes ([56cadad](https://github.com/IA-Generative/Muffin/commit/56cadad7ee067bf90ee161ab0e0ec3fce4b75e99))
+* **sync:** garder les bases et fichiers d'Open WebUI en entier, avec leurs dates ([d3ac13d](https://github.com/IA-Generative/Muffin/commit/d3ac13d7e6e28417a7a666be21e51657ee630b70))
+* **sync:** inviter par e-mail les lecteurs sans sujet et garder ce qui n'est pas copié ([95aca90](https://github.com/IA-Generative/Muffin/commit/95aca90bbba0447013c9fcc87cdad2a117d3b5c8))
+* **worker:** décrire les images avec le service Vlm de Maboulangerie, supprimer le pod vision ([ce813c5](https://github.com/IA-Generative/Muffin/commit/ce813c54c1e56d3f4723001bc9d62a494c970821)), closes [#582](https://github.com/IA-Generative/Muffin/issues/582)
+* **worker:** lire les tableaux avec Maboulangerie et supprimer le pod table ([a1d5795](https://github.com/IA-Generative/Muffin/commit/a1d5795c096323c9ae58da145477191b1a948745)), closes [#582](https://github.com/IA-Generative/Muffin/issues/582)
+* **worker:** retirer le mode tesseract, Maboulangerie lit seule les pages scannées ([a0e0da7](https://github.com/IA-Generative/Muffin/commit/a0e0da73da8f9edfc89273581e37475eb4c3a357)), closes [#582](https://github.com/IA-Generative/Muffin/issues/582)
+* **worker:** supprimer les pods layout et ocr, Maboulangerie lit seule les pages ([ccba922](https://github.com/IA-Generative/Muffin/commit/ccba922a731ad3525b07f3eb6993f8ba58b90a55)), closes [#582](https://github.com/IA-Generative/Muffin/issues/582)
+* **worker:** worker léger qui appelle Maboulangerie à la place du pod layout ([5148533](https://github.com/IA-Generative/Muffin/commit/51485336d69288c21b27fbbfd424f373af3da321)), closes [#582](https://github.com/IA-Generative/Muffin/issues/582)
+
 ## [0.48.0](https://github.com/IA-Generative/Muffin/compare/v0.47.0...v0.48.0) (2026-11-04)
 
 

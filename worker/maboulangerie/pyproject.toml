@@ -1,6 +1,6 @@
 [project]
 name = "muffin-worker-maboulangerie"
-version = "0.48.0"
+version = "0.49.0-rc"
 description = "Light Celery worker that answers the OCR pods' tasks by calling Maboulangerie (layout for now)"
 requires-python = ">=3.12"
 dependencies = [
