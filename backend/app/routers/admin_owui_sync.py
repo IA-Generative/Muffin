@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -8,9 +9,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import tasks
 from app.core.security.factory import RequestContext, get_current_user
 from app.db import get_db
+from app.models.collection import Collection
+from app.models.group import ResourceSource
 from app.models.owui_sync_run import OwuiSyncRun
+from app.repositories.collection_sync_repository import CollectionSyncRepository
+from app.repositories.group_repository import GroupRepository
 from app.repositories.owui_sync_run_repository import OwuiSyncRunRepository
-from app.schemas.owui_sync import OwuiSyncRunOut, OwuiSyncStateOut, SyncedCollectionOut
+from app.schemas.owui_sync import (
+    AdoptedGroupsOut,
+    AdoptGroupIn,
+    CollectionOwnerIn,
+    OwuiSyncRunOut,
+    OwuiSyncStateOut,
+    SyncedCollectionOut,
+    SyncedCollectionOwnerOut,
+)
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -102,3 +115,63 @@ async def list_synced_collections(
         )
         for collection, documents, summaries, adopting in await OwuiSyncRunRepository(db).copied_collections()
     ]
+
+
+@router.put(
+    "/owui-sync/collections/{collection_id}/owner",
+    summary="Give a collection copied from Open WebUI to someone who can sign in (#595)",
+)
+async def set_collection_owner(
+    collection_id: uuid.UUID,
+    body: CollectionOwnerIn,
+    user: Annotated[RequestContext, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> SyncedCollectionOwnerOut:
+    require_admin(user)
+    collection = await db.get(Collection, collection_id)
+    if collection is None or collection.source == ResourceSource.MUFFIN:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such copied collection")
+    await CollectionSyncRepository(db).set_owner(collection, body.owner_id)
+    await db.commit()
+    return SyncedCollectionOwnerOut(id=collection.id, owner_id=collection.owner_id)
+
+
+@router.post(
+    "/owui-sync/groups/{group_id}/adopt",
+    summary="Take a group copied from Open WebUI over: managed in Muffin from now on, left alone by the sync (#595)",
+)
+async def adopt_group(
+    group_id: uuid.UUID,
+    body: AdoptGroupIn,
+    user: Annotated[RequestContext, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> AdoptedGroupsOut:
+    require_admin(user)
+    repository = GroupRepository(db)
+    group = await repository.get(group_id)
+    if group is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such group")
+    if not await repository.adopt(group, body.owner_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This group is not a copy waiting to be taken over")
+    await db.commit()
+    return AdoptedGroupsOut(adopted=1)
+
+
+@router.post(
+    "/owui-sync/groups/adopt",
+    summary="Take every group copied from Open WebUI over, for the day the synchronisation stops (#595)",
+)
+async def adopt_all_groups(
+    body: AdoptGroupIn,
+    user: Annotated[RequestContext, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> AdoptedGroupsOut:
+    require_admin(user)
+    repository = GroupRepository(db)
+    adopted = 0
+    for group in await repository.copies():
+        # The owner given is for the groups that have none: one the other system gave an owner keeps it.
+        owner = body.owner_id if group.owner_id is None else None
+        adopted += await repository.adopt(group, owner)
+    await db.commit()
+    return AdoptedGroupsOut(adopted=adopted)

@@ -49,6 +49,8 @@ class GroupOut(BaseModel):
     description: str
     # Where it comes from: made here, or copied from Open WebUI (#453) - then only the synchronisation changes it.
     source: str
+    # Copied, then taken over by Muffin (#595): managed here like a group made here.
+    adopted: bool = False
     parent_id: uuid.UUID | None = None
     is_owner: bool
     # May rename it, delete it and manage its members: its owner or an administrator - never a copied group.

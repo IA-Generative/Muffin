@@ -33,6 +33,10 @@ class CollectionSyncResult:
     skipped: bool = False
 
 
+# What the worker writes as the owner of a collection whose owner has no Keycloak subject: nobody signs in as them.
+UNKNOWN_OWNER_PREFIX = "owui:"
+
+
 def not_held():
     """The collections the synchronisation still owns: not taken over (#462), and with no reconstruction of their own
     index under way - the first step of taking one over, which the synchronisation must not undo."""
@@ -78,7 +82,13 @@ class CollectionSyncRepository:
             collection.source, collection.external_id = source, external_id
         else:
             # Not the description: Open WebUI's only starts the copy, Muffin keeps it up to date from the summaries.
-            collection.owner_id, collection.name = data.owner_id, data.name
+            # An owner nobody can sign in as (UNKNOWN_OWNER_PREFIX) never takes the place of one an administrator gave.
+            if not (
+                data.owner_id.startswith(UNKNOWN_OWNER_PREFIX)
+                and not collection.owner_id.startswith(UNKNOWN_OWNER_PREFIX)
+            ):
+                collection.owner_id = data.owner_id
+            collection.name = data.name
             collection.settings.embedding_model = data.embedding_model
             # Its model is the other system's, and that is what its vectors were made with: nothing to rebuild.
             collection.settings.reindex_required = False
@@ -146,6 +156,12 @@ class CollectionSyncRepository:
         return CollectionSyncResult(
             collection, created, len(added) + len(invitations), len(stale), unknown_groups, len(changed) + len(reworded)
         )
+
+    async def set_owner(self, collection: Collection, owner_id: str) -> None:
+        """Gives a copied collection to someone who can sign in - what an administrator does for the ones whose owner
+        had no Keycloak subject. The old owner has no right on it any more but those a share gives them."""
+        collection.owner_id = owner_id
+        await self.db.flush()
 
     async def is_held(self, collection: Collection) -> bool:
         return (

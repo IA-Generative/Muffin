@@ -48,3 +48,22 @@ class SyncedCollectionOut(BaseModel):
     summary_count: int
     synced_at: datetime | None
     problems: list[str]
+
+
+class AdoptGroupIn(BaseModel):
+    owner_id: str | None = Field(
+        default=None, min_length=1, description="Keycloak subject of who owns it from now on (the copied owner if none)"
+    )
+
+
+class AdoptedGroupsOut(BaseModel):
+    adopted: int
+
+
+class CollectionOwnerIn(BaseModel):
+    owner_id: str = Field(min_length=1, description="Keycloak subject of the new owner")
+
+
+class SyncedCollectionOwnerOut(BaseModel):
+    id: uuid.UUID
+    owner_id: str

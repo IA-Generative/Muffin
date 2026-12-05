@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security.factory import RequestContext
 from app.core.sharing import hash_identifier, mask_email, normalize_email
-from app.models.group import Group, MemberStatus, ResourceSource
+from app.models.group import Group, MemberStatus
 from app.repositories.group_repository import GroupRepository
 from app.schemas.group import GroupCreate, GroupOut, GroupUpdate, MemberAdd, MemberOut
 
@@ -46,7 +46,7 @@ class GroupService:
     @staticmethod
     def _can_manage(group: Group, user: RequestContext) -> bool:
         """Owner or administrator - and never a copied group, which nobody owns and only the synchronisation edits."""
-        return group.source == ResourceSource.MUFFIN and (user.is_admin or group.owner_id == user.user_id)
+        return not group.is_copy and (user.is_admin or group.owner_id == user.user_id)
 
     def _present(self, group: Group, user: RequestContext, members: int, pending: int) -> GroupOut:
         manageable = self._can_manage(group, user)
@@ -55,6 +55,7 @@ class GroupService:
             name=group.name,
             description=group.description,
             source=group.source,
+            adopted=group.adopted_at is not None,
             parent_id=group.parent_id,
             is_owner=group.owner_id == user.user_id,
             can_manage=manageable,
@@ -95,7 +96,7 @@ class GroupService:
 
     async def _get_manageable(self, group_id: uuid.UUID, user: RequestContext) -> Group:
         group = await self.get_visible(group_id, user)
-        if group.source != ResourceSource.MUFFIN:
+        if group.is_copy:
             raise GroupReadOnlyError(str(group_id))
         if not self._can_manage(group, user):
             raise GroupNotManageableError(str(group_id))
