@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.0](https://github.com/IA-Generative/Muffin/compare/v0.48.0...v0.49.0) (2026-12-05)
+
+
+### Features
+
+* **sync:** synchroniser Open WebUI sans perte, étendre le MCP, lire avec Maboulangerie ([#608](https://github.com/IA-Generative/Muffin/issues/608)) ([04dfb5d](https://github.com/IA-Generative/Muffin/commit/04dfb5d3db02cf72ea3165830b56cf9b177087a9))
+
 ## [0.49.0-rc](https://github.com/IA-Generative/Muffin/compare/v0.48.0...v0.49.0-rc) (2026-12-05)
 
 
