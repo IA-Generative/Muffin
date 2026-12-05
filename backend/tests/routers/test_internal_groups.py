@@ -191,3 +191,25 @@ async def test_an_invitation_gone_from_the_other_system_is_withdrawn(client):
     async with async_session_factory() as session:
         count = len(list(await session.scalars(select(GroupMember).where(GroupMember.group_id == body["id"]))))
     assert count == 1
+
+
+async def test_a_member_who_signed_in_stays_while_the_other_system_still_has_their_email(client):
+    from app.routers.auth import _resolve_pending_shares
+
+    body = (await _put(client, member_ids=["sub-1"], pending_emails=["julie@example.com"])).json()
+    async with async_session_factory() as session:
+        await _resolve_pending_shares(session, {"user_id": "julie-sub", "email": "julie@example.com", "groups": []})
+        await session.commit()
+
+    again = (await _put(client, member_ids=["sub-1"], pending_emails=["julie@example.com"])).json()
+
+    # Not removed to be invited a second time.
+    assert (again["members_added"], again["members_removed"]) == (0, 0)
+    assert await _members(body["id"]) == {"sub-1", "julie-sub"}
+    async with async_session_factory() as session:
+        pending = list(await session.scalars(select(GroupMember).where(GroupMember.status == "pending")))
+    assert pending == []
+
+    # Gone from the other system, they are out.
+    await _put(client, member_ids=["sub-1"], pending_emails=[])
+    assert await _members(body["id"]) == {"sub-1"}

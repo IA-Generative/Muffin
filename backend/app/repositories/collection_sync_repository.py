@@ -54,7 +54,16 @@ class CollectionSyncRepository:
             .options(selectinload(Collection.settings))
         )
 
-    async def sync(self, source: ResourceSource, external_id: str, data: CollectionSyncIn) -> CollectionSyncResult:
+    async def sync(
+        self,
+        source: ResourceSource,
+        external_id: str,
+        data: CollectionSyncIn,
+        pending: dict[str, tuple[str, SharePermission]] | None = None,
+    ) -> CollectionSyncResult:
+        """`pending`: hash of the email of each reader the other system knows by email only -> (what to show of
+        it, what it lets)."""
+        pending = pending or {}
         collection = await self.get(source, external_id)
         created = collection is None
         if collection is not None and await self.is_held(collection):
@@ -85,8 +94,14 @@ class CollectionSyncRepository:
         shares = list(
             await self.db.scalars(select(CollectionShare).where(CollectionShare.collection_id == collection.id))
         )
-        current = {(share.subject_type, share.subject_id): share for share in shares}
-        stale = [share for share in shares if (share.subject_type, share.subject_id) not in wanted]
+        current = {(share.subject_type, share.subject_id): share for share in shares if share.subject_id is not None}
+        # The shares made for an email, still waiting or already taken up by the person who signed in.
+        invited = {share.origin_identifier_hash: share for share in shares if share.origin_identifier_hash}
+        stale = [
+            share
+            for share in shares
+            if (share.subject_type, share.subject_id) not in wanted and share.origin_identifier_hash not in pending
+        ]
         if stale:
             await self.db.execute(delete(CollectionShare).where(CollectionShare.id.in_([share.id for share in stale])))
         added = [key for key in wanted if key not in current]
@@ -101,11 +116,36 @@ class CollectionSyncRepository:
             )
             for subject_type, subject_id in added
         )
+        invitations = [hashed for hashed in pending if hashed not in invited]
+        self.db.add_all(
+            CollectionShare(
+                collection_id=collection.id,
+                subject_type=ShareSubjectType.USER,
+                status=ShareStatus.PENDING,
+                invited_identifier_hash=hashed,
+                origin_identifier_hash=hashed,
+                display_hint=pending[hashed][0],
+                permission=pending[hashed][1],
+            )
+            for hashed in invitations
+        )
         changed = [key for key, share in current.items() if key in wanted and share.permission != wanted[key][1]]
         for key in changed:
             current[key].permission = wanted[key][1]
+        # A share made for an email follows what the other system says of it, unless a subject says otherwise.
+        reworded = [
+            hashed
+            for hashed, share in invited.items()
+            if hashed in pending
+            and (share.subject_type, share.subject_id) not in wanted
+            and share.permission != pending[hashed][1]
+        ]
+        for hashed in reworded:
+            invited[hashed].permission = pending[hashed][1]
         await self.db.flush()
-        return CollectionSyncResult(collection, created, len(added), len(stale), unknown_groups, len(changed))
+        return CollectionSyncResult(
+            collection, created, len(added) + len(invitations), len(stale), unknown_groups, len(changed) + len(reworded)
+        )
 
     async def is_held(self, collection: Collection) -> bool:
         return (
