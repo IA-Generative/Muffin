@@ -55,12 +55,13 @@ class Llm:
     """The chat model that splits the question: records what it was asked and answers `reply`."""
 
     def __init__(self, reply: str) -> None:
-        self.reply, self.calls = reply, []
+        # `replies`, when set, are given one after the other (the split, then the answer): `reply` after them.
+        self.reply, self.calls, self.replies = reply, [], []
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
     async def create(self, model, messages):
         self.calls.append((model, messages))
-        message = SimpleNamespace(content=self.reply)
+        message = SimpleNamespace(content=self.replies.pop(0) if self.replies else self.reply)
         return SimpleNamespace(
             choices=[SimpleNamespace(message=message)], usage=SimpleNamespace(prompt_tokens=3, completion_tokens=4)
         )
@@ -86,13 +87,14 @@ def llm(monkeypatch):
 @pytest.fixture
 def searches(monkeypatch):
     """Which collections each sub-question was matched to, and searched in; both can be set by a test."""
-    state = {"by_description": {}, "points": {}, "searched": []}
+    state = {"by_description": {}, "points": {}, "searched": [], "documents": None}
 
     async def search_collections(self, ids, query, limit):
         return [(c, s) for c, s in state["by_description"].get(query, []) if c in ids][:limit]
 
-    async def search_points(self, ids, query, limit):
+    async def search_points(self, ids, query, limit, documents=None):
         state["searched"].append((query, list(ids), limit))
+        state["documents"] = documents
         return [(p, c, s) for p, c, s in state["points"].get(query, []) if c in ids][:limit]
 
     monkeypatch.setattr(SearchService, "search_collections", search_collections)
@@ -373,3 +375,197 @@ async def test_the_sources_follow_the_reranking_model_with_the_cosine_kept_as_th
     assert searches["searched"][0][2] == 10
     assert asked == [("q", ["close", "relevant"])]
     assert [(source.text, source.score, source.rerank_score) for source in sources] == [("relevant", 0.6, 0.8)]
+
+
+# -- the conversation, the files, the ids of Open WebUI, the answer (#602) -------------------------------------
+
+
+async def test_the_conversation_so_far_goes_to_the_split_and_is_never_searched(llm, searches):
+    llm.reply = json.dumps(["congés en 2023"])
+    async with async_session_factory() as session:
+        await McpSearchService(session).search(
+            USER, "et pour 2023 ?", None, None, None, None, None, context="On parlait des congés payés"
+        )
+
+    prompt = llm.calls[0][1][1]["content"]
+    assert "On parlait des congés payés" in prompt and "et pour 2023 ?" in prompt
+    # What is searched is the question as the model made it stand alone, not the conversation.
+    assert [query for query, _, _ in searches["searched"]] == ["congés en 2023"]
+    # With the conversation, even one sub-question is made to stand alone.
+    async with async_session_factory() as session:
+        await McpSearchService(session).search(USER, "et 2023 ?", None, None, 1, None, None, context="congés")
+    assert len(llm.calls) == 2
+
+
+async def test_only_the_end_of_a_long_conversation_is_kept(llm, searches, monkeypatch):
+    monkeypatch.setattr(mcp_search_service._mcp_settings, "MCP_CONTEXT_MAX_CHARS", 10)
+    async with async_session_factory() as session:
+        await McpSearchService(session).search(USER, "q", None, None, None, None, None, context="x" * 50 + "LATEST")
+
+    assert "xxxxLATEST" in llm.calls[0][1][1]["content"]
+    assert "xxxxxLATEST" not in llm.calls[0][1][1]["content"]
+
+
+async def test_named_files_are_the_only_ones_searched_and_their_collections_the_only_ones_used(llm, searches):
+    async with async_session_factory() as session:
+        wanted = await _collection(session, "Wanted")
+        other = await _collection(session, "Other")
+        document = await _document(session, wanted, "a.pdf")
+        await _document(session, wanted, "b.pdf")
+        await _document(session, other, "c.pdf")
+        await session.commit()
+
+        result = await McpSearchService(session).search(
+            USER, "q", None, None, None, None, None, document_ids=[document.id]
+        )
+
+    assert {tuple(ids) for _, ids, _ in searches["searched"]} == {(wanted.id,)}
+    assert searches["documents"] == {wanted.id: [(document.id, None)]}
+    assert all([c.name for c in sub.collections] == ["Wanted"] for sub in result.sub_queries)
+
+
+async def test_a_file_the_caller_cannot_read_or_that_does_not_exist_is_refused(llm, searches):
+    async with async_session_factory() as session:
+        mine = await _collection(session, "Mine")
+        theirs = await _collection(session, "Theirs", owner="someone-else")
+        readable = await _document(session, mine)
+        hidden = await _document(session, theirs)
+        await session.commit()
+        service = McpSearchService(session)
+
+        for ids in ([hidden.id], [readable.id, hidden.id], [uuid.uuid4()], [readable.id, uuid.uuid4()]):
+            with pytest.raises(NoAccessibleCollectionError):
+                await service.search(USER, "q", None, None, None, None, None, document_ids=ids)
+
+    assert searches["searched"] == [] and llm.calls == []
+
+
+async def test_a_file_outside_the_collections_named_is_refused(llm, searches):
+    async with async_session_factory() as session:
+        asked = await _collection(session, "Asked")
+        elsewhere = await _collection(session, "Elsewhere")
+        document = await _document(session, elsewhere)
+        await session.commit()
+
+        with pytest.raises(NoAccessibleCollectionError, match="not in the collections"):
+            await McpSearchService(session).search(
+                USER, "q", [asked.id], None, None, None, None, document_ids=[document.id]
+            )
+        # In one of them, it is fine.
+        await McpSearchService(session).search(
+            USER, "q", [elsewhere.id, asked.id], None, None, None, None, document_ids=[document.id]
+        )
+
+
+async def test_open_webui_ids_name_the_same_collections_and_files(llm, searches):
+    async with async_session_factory() as session:
+        copied = await _collection(session, "Procédures")
+        copied.source, copied.external_id = "owui", "kb1"
+        document = await _document(session, copied, "p.pdf")
+        document.source, document.external_id = "owui", "kb1/f1"
+        await session.commit()
+        service = McpSearchService(session)
+
+        await service.search(USER, "q", None, None, None, None, None, external_collection_ids=["kb1"])
+        by_collection = list(searches["searched"])
+        searches["searched"].clear()
+        await service.search(USER, "q", None, None, None, None, None, external_document_ids=["kb1/f1"])
+
+        assert {tuple(ids) for _, ids, _ in by_collection} == {(copied.id,)}
+        assert {tuple(ids) for _, ids, _ in searches["searched"]} == {(copied.id,)}
+        assert searches["documents"] == {copied.id: [(document.id, "kb1/f1")]}
+        for kwargs in ({"external_collection_ids": ["nope"]}, {"external_document_ids": ["kb1/zz"]}):
+            with pytest.raises(NoAccessibleCollectionError):
+                await service.search(USER, "q", None, None, None, None, None, **kwargs)
+        with pytest.raises(NoAccessibleCollectionError):
+            await service.search(
+                USER, "q", None, None, None, None, None, source="muffin", external_collection_ids=["kb1"]
+            )
+
+
+async def _asked(llm, searches, answer_reply, *, sources=True, **kwargs):
+    llm.replies = [json.dumps(["congés"]), answer_reply]
+    async with async_session_factory() as session:
+        collection = await _collection(session, "Congés", description="Les congés")
+        document = await _document(session, collection, "conges.pdf")
+        chunk = Chunk(
+            document_id=document.id,
+            index=0,
+            text="Dix jours par an",
+            token_count=4,
+            extras={"page_start": 3, "page_end": 3},
+        )
+        other = Chunk(document_id=document.id, index=1, text="Cinq jours de plus après dix ans", token_count=8)
+        session.add_all([chunk, other])
+        await session.flush()
+        await session.commit()
+        searches["by_description"]["congés"] = [(collection.id, 0.9)]
+        if sources:
+            searches["points"]["congés"] = [(chunk.id, collection.id, 0.7), (other.id, collection.id, 0.5)]
+        return await McpSearchService(session).ask(USER, "combien de jours ?", **kwargs)
+
+
+async def test_the_answer_is_written_from_the_numbered_sources_and_returned_with_them(llm, searches):
+    result = await _asked(llm, searches, json.dumps({"answer": "Dix jours par an [1]."}), context="congés payés")
+
+    assert result.answer == "Dix jours par an [1]."
+    assert [(source.number, source.text) for source in result.sources] == [
+        (1, "Dix jours par an"),
+        (2, "Cinq jours de plus après dix ans"),
+    ]
+    assert [(sub.text, [c.name for c in sub.collections]) for sub in result.sub_queries] == [("congés", ["Congés"])]
+    assert result.answer_model == "hub-chat"
+    prompt = llm.calls[-1][1]
+    assert prompt[0]["content"].startswith("Answer the question using only the numbered sources")
+    assert "[1] (conges.pdf, p. 3) Dix jours par an" in prompt[1]["content"]
+    assert "congés payés" in prompt[1]["content"] and "combien de jours ?" in prompt[1]["content"]
+
+
+async def test_sources_that_do_not_contain_the_answer_give_none_and_are_still_returned(llm, searches):
+    result = await _asked(llm, searches, json.dumps({"answer": None}))
+
+    assert result.answer is None and len(result.sources) == 2
+
+
+@pytest.mark.parametrize("reply", ["not json", "[]", '{"answer": "  "}', '{"answer": 3}'])
+async def test_a_reply_that_is_not_an_answer_gives_none(llm, searches, reply):
+    assert (await _asked(llm, searches, reply)).answer is None
+
+
+async def test_nothing_is_written_when_nothing_was_found(llm, searches):
+    result = await _asked(llm, searches, json.dumps({"answer": "inventée"}), sources=False)
+
+    assert (result.answer, result.sources, result.answer_model) == (None, [], None)
+    assert len(llm.calls) == 1  # the split only
+
+
+async def test_the_number_of_sources_the_answer_is_written_from_is_bounded(llm, searches):
+    result = await _asked(llm, searches, json.dumps({"answer": "ok"}), max_sources=1)
+
+    assert [source.number for source in result.sources] == [1]
+
+
+async def test_a_model_that_fails_to_write_leaves_the_sources_without_an_answer(llm, searches, monkeypatch):
+    llm.replies = []
+    calls = []
+
+    async def create(model, messages):
+        calls.append(model)
+        if len(calls) == 1:
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='["congés"]'))], usage=None)
+        raise RuntimeError("hub down")
+
+    monkeypatch.setattr(llm.chat.completions, "create", create)
+    async with async_session_factory() as session:
+        collection = await _collection(session, "Congés", description="Les congés")
+        document = await _document(session, collection, "conges.pdf")
+        chunk = Chunk(document_id=document.id, index=0, text="Dix jours", token_count=2)
+        session.add(chunk)
+        await session.flush()
+        await session.commit()
+        searches["by_description"]["congés"] = [(collection.id, 0.9)]
+        searches["points"]["congés"] = [(chunk.id, collection.id, 0.7)]
+
+        result = await McpSearchService(session).ask(USER, "q")
+
+    assert result.answer is None and len(result.sources) == 1

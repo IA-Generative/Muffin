@@ -316,11 +316,24 @@ def search(
 
 
 def search_any(
-    collection_id: uuid.UUID, query: str, query_embedding: list[float], limit: int
+    collection_id: uuid.UUID,
+    query: str,
+    query_embedding: list[float],
+    limit: int,
+    document_ids: Sequence[uuid.UUID] | None = None,
 ) -> list[tuple[uuid.UUID, float]]:
     """The collection's whole index, whatever a point is - a chunk, a QA pair or a summary - with no cascade (#467).
-    The caller tells them apart by the id."""
-    return _hybrid(_alias(collection_id), query, query_embedding, limit, models.Filter())
+    The caller tells them apart by the id. With `document_ids`, only the points of these documents (#602)."""
+    flt = models.Filter()
+    if document_ids is not None:
+        flt = models.Filter(
+            must=[
+                models.FieldCondition(
+                    key=_DOCUMENT_FIELD, match=models.MatchAny(any=[str(document_id) for document_id in document_ids])
+                )
+            ]
+        )
+    return _hybrid(_alias(collection_id), query, query_embedding, limit, flt)
 
 
 def search_qa(
@@ -340,7 +353,9 @@ def external_collection_name(external_id: str) -> str:
     return f"{_settings.OWUI_QDRANT_PREFIX}_{external_id}"
 
 
-def search_external(name: str, query_embedding: list[float], limit: int) -> list[tuple[uuid.UUID, float]]:
+def search_external(
+    name: str, query_embedding: list[float], limit: int, file_ids: Sequence[str] | None = None
+) -> list[tuple[uuid.UUID, float]]:
     """A collection another system keeps in this Qdrant (Open WebUI, #453), read where it is and left as it is.
 
     The same search as the dense branch of the others - the query's embedding against the points' - on the field
@@ -351,11 +366,18 @@ def search_external(name: str, query_embedding: list[float], limit: int) -> list
     What that system stored is not Muffin's to guarantee: if it re-embedded with another model, its vectors do not
     have the dimension of the query's and Qdrant refuses the search. That collection then contributes nothing and the
     search goes on with the others, as when a model fails to embed the query (the synchronisation reports the
-    mismatch, #453)."""
+    mismatch, #453).
+
+    With `file_ids` - the ids Open WebUI gave the files - only the passages of these files (#602)."""
     if not _exists(name):
         return []
+    flt = None
+    if file_ids is not None:
+        flt = models.Filter(
+            must=[models.FieldCondition(key="metadata.file_id", match=models.MatchAny(any=list(file_ids)))]
+        )
     try:
-        result = _client.query_points(name, query=query_embedding, limit=limit)
+        result = _client.query_points(name, query=query_embedding, query_filter=flt, limit=limit)
     except Exception:
         logger.exception(f"Failed to search the collection '{name}' of another system - it gives no result")
         return []

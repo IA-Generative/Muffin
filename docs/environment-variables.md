@@ -125,6 +125,9 @@ Lues par le backend. Les valeurs par défaut valent quand un appel ne précise r
 | `MCP_SEARCH_MAX_SUB_QUERIES` / `MCP_SEARCH_MAX_SUB_QUERIES_CEILING` | Sous-questions au plus, par défaut et plafond | `4` / `8` | **backend** |
 | `MCP_SEARCH_MAX_COLLECTIONS` / `MCP_SEARCH_MAX_COLLECTIONS_CEILING` | Collections interrogées par sous-question, par défaut et plafond | `3` / `10` | **backend** |
 | `MCP_SEARCH_LIMIT` / `MCP_SEARCH_LIMIT_CEILING` | Sources renvoyées par sous-question, par défaut et plafond | `5` / `20` | **backend** |
+| `MCP_CONTEXT_MAX_CHARS` | Caractères gardés du contexte de conversation qu'un appel envoie (la fin) | `4000` | **backend** |
+| `MCP_ASK_MODEL` | Modèle de chat qui écrit la réponse de `ask` (vide : celui de `search`) | vide | **backend** |
+| `MCP_ASK_MAX_SOURCES` / `MCP_ASK_MAX_SOURCES_CEILING` | Sources dont `ask` écrit la réponse, par défaut et plafond | `12` / `30` | **backend** |
 | `MCP_SUGGEST_LIMIT` / `MCP_SUGGEST_LIMIT_CEILING` | Collections proposées par `suggest_collections`, par défaut et plafond | `5` / `20` | **backend** |
 
 ## Recherche web (SearXNG)
