@@ -37,6 +37,11 @@ class CollectionSyncResult:
 UNKNOWN_OWNER_PREFIX = "owui:"
 
 
+def _may_own(collection: Collection, owner_id: str) -> bool:
+    """An owner nobody can sign in as (UNKNOWN_OWNER_PREFIX) never takes the place of one an administrator gave."""
+    return not (owner_id.startswith(UNKNOWN_OWNER_PREFIX) and not collection.owner_id.startswith(UNKNOWN_OWNER_PREFIX))
+
+
 def not_held():
     """The collections the synchronisation still owns: not taken over (#462), and with no reconstruction of their own
     index under way - the first step of taking one over, which the synchronisation must not undo."""
@@ -67,11 +72,20 @@ class CollectionSyncRepository:
     ) -> CollectionSyncResult:
         """`pending`: hash of the email of each reader the other system knows by email only -> (what to show of
         it, what it lets)."""
-        pending = pending or {}
         collection = await self.get(source, external_id)
         created = collection is None
         if collection is not None and await self.is_held(collection):
             return CollectionSyncResult(collection, False, 0, 0, [], skipped=True)
+        collection = await self._write(collection, source, external_id, data)
+        wanted, unknown_groups = await self._wanted_shares(source, data)
+        added, removed, updated = await self._sync_shares(collection, wanted, pending or {})
+        await self.db.flush()
+        return CollectionSyncResult(collection, created, added, removed, unknown_groups, updated)
+
+    async def _write(
+        self, collection: Collection | None, source: ResourceSource, external_id: str, data: CollectionSyncIn
+    ) -> Collection:
+        """The collection itself - made if it was not there, and what the other system has of it written."""
         if collection is None:
             collection = await CollectionRepository(self.db).create(
                 owner_id=data.owner_id,
@@ -82,11 +96,7 @@ class CollectionSyncRepository:
             collection.source, collection.external_id = source, external_id
         else:
             # Not the description: Open WebUI's only starts the copy, Muffin keeps it up to date from the summaries.
-            # An owner nobody can sign in as (UNKNOWN_OWNER_PREFIX) never takes the place of one an administrator gave.
-            if not (
-                data.owner_id.startswith(UNKNOWN_OWNER_PREFIX)
-                and not collection.owner_id.startswith(UNKNOWN_OWNER_PREFIX)
-            ):
+            if _may_own(collection, data.owner_id):
                 collection.owner_id = data.owner_id
             collection.name = data.name
             collection.settings.embedding_model = data.embedding_model
@@ -99,8 +109,16 @@ class CollectionSyncRepository:
             data.external_created_at,
             data.external_updated_at,
         )
+        return collection
 
-        wanted, unknown_groups = await self._wanted_shares(source, data)
+    async def _sync_shares(
+        self,
+        collection: Collection,
+        wanted: dict[tuple[ShareSubjectType, str], tuple[str, SharePermission]],
+        pending: dict[str, tuple[str, SharePermission]],
+    ) -> tuple[int, int, int]:
+        """The shares of the collection are exactly `wanted` (by subject) and `pending` (by the hash of an email):
+        (added, removed, updated)."""
         shares = list(
             await self.db.scalars(select(CollectionShare).where(CollectionShare.collection_id == collection.id))
         )
@@ -115,47 +133,45 @@ class CollectionSyncRepository:
         if stale:
             await self.db.execute(delete(CollectionShare).where(CollectionShare.id.in_([share.id for share in stale])))
         added = [key for key in wanted if key not in current]
-        self.db.add_all(
-            CollectionShare(
-                collection_id=collection.id,
-                subject_type=subject_type,
-                subject_id=subject_id,
-                status=ShareStatus.ACTIVE,
-                display_hint=wanted[(subject_type, subject_id)][0],
-                permission=wanted[(subject_type, subject_id)][1],
-            )
-            for subject_type, subject_id in added
-        )
         invitations = [hashed for hashed in pending if hashed not in invited]
         self.db.add_all(
-            CollectionShare(
-                collection_id=collection.id,
-                subject_type=ShareSubjectType.USER,
-                status=ShareStatus.PENDING,
-                invited_identifier_hash=hashed,
-                origin_identifier_hash=hashed,
-                display_hint=pending[hashed][0],
-                permission=pending[hashed][1],
-            )
-            for hashed in invitations
+            [
+                CollectionShare(
+                    collection_id=collection.id,
+                    subject_type=subject_type,
+                    subject_id=subject_id,
+                    status=ShareStatus.ACTIVE,
+                    display_hint=wanted[(subject_type, subject_id)][0],
+                    permission=wanted[(subject_type, subject_id)][1],
+                )
+                for subject_type, subject_id in added
+            ]
+            + [
+                CollectionShare(
+                    collection_id=collection.id,
+                    subject_type=ShareSubjectType.USER,
+                    status=ShareStatus.PENDING,
+                    invited_identifier_hash=hashed,
+                    origin_identifier_hash=hashed,
+                    display_hint=pending[hashed][0],
+                    permission=pending[hashed][1],
+                )
+                for hashed in invitations
+            ]
         )
-        changed = [key for key, share in current.items() if key in wanted and share.permission != wanted[key][1]]
-        for key in changed:
-            current[key].permission = wanted[key][1]
+        updated = 0
+        for key, share in current.items():
+            if key in wanted and share.permission != wanted[key][1]:
+                share.permission, updated = wanted[key][1], updated + 1
         # A share made for an email follows what the other system says of it, unless a subject says otherwise.
-        reworded = [
-            hashed
-            for hashed, share in invited.items()
-            if hashed in pending
-            and (share.subject_type, share.subject_id) not in wanted
-            and share.permission != pending[hashed][1]
-        ]
-        for hashed in reworded:
-            invited[hashed].permission = pending[hashed][1]
-        await self.db.flush()
-        return CollectionSyncResult(
-            collection, created, len(added) + len(invitations), len(stale), unknown_groups, len(changed) + len(reworded)
-        )
+        for hashed, share in invited.items():
+            if (
+                hashed in pending
+                and (share.subject_type, share.subject_id) not in wanted
+                and share.permission != pending[hashed][1]
+            ):
+                share.permission, updated = pending[hashed][1], updated + 1
+        return len(added) + len(invitations), len(stale), updated
 
     async def set_owner(self, collection: Collection, owner_id: str) -> None:
         """Gives a copied collection to someone who can sign in - what an administrator does for the ones whose owner
