@@ -25,10 +25,9 @@ class ApiKey(UUIDMixin, TimestampMixin, Base):
     # `version$HMAC-SHA256(pepper, key)`.
     key_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
     scopes: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
-    # What the owner was when last seen logged in: a key carries no token to read it from. Their Muffin groups are not
+    # What the owner was when last seen logged in: a key carries no token to read it from. Their groups are not
     # kept here - they are looked up at each call, like for a session.
     owner_email: Mapped[str | None] = mapped_column(String, nullable=True)
-    owner_groups: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

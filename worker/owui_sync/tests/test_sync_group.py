@@ -34,6 +34,36 @@ def test_the_group_is_sent_with_the_subjects_of_its_members(owui, monkeypatch):
 
     result = tasks.sync_group.run("g1")
 
-    backend.sync_group.assert_called_once_with("owui", "g1", "Équipe A", "", ["kc-1", "kc-2"])
+    args, kwargs = backend.sync_group.call_args
+    assert args == ("owui", "g1", "Équipe A", "", ["kc-1", "kc-2"])
     assert result["members_added"] == 2
     assert result["members_without_subject"] == 1
+    # The member without a subject is invited by their email; nothing else of theirs is sent.
+    assert kwargs["pending_emails"] == ["u3@example.test"]
+    assert kwargs["external_data"]["member_ids_without_subject"] == ["o3"]
+
+
+def test_the_owner_the_parent_and_everything_else_of_the_group_go_with_it(owui, monkeypatch):
+    owui.group.return_value = OwuiGroup(
+        id="g1", name="Finance", user_id="o9", parent_group_id="g0", permissions={"chat": {"file_upload": True}}
+    )
+    owui.user.return_value = _user(9, {"oidc": {"sub": "kc-owner"}})
+    backend = MagicMock()
+    monkeypatch.setattr(tasks, "backend_client", backend)
+
+    tasks.sync_group.run("g1")
+
+    kwargs = backend.sync_group.call_args.kwargs
+    assert (kwargs["owner_id"], kwargs["parent_external_id"]) == ("kc-owner", "g0")
+    assert kwargs["external_data"]["permissions"] == {"chat": {"file_upload": True}}
+
+
+def test_a_group_whose_owner_cannot_be_read_is_still_copied(owui, monkeypatch):
+    owui.group.return_value = OwuiGroup(id="g1", name="Finance", user_id="gone")
+    owui.user.side_effect = RuntimeError("404")
+    backend = MagicMock()
+    monkeypatch.setattr(tasks, "backend_client", backend)
+
+    tasks.sync_group.run("g1")
+
+    assert backend.sync_group.call_args.kwargs["owner_id"] is None

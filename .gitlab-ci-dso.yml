@@ -119,12 +119,12 @@ docker-build-worker-document-process:
       export IMAGE_NAMES="$TAGS"
       echo "Building with tags: $IMAGE_NAMES"
 
-docker-build-worker-ocr-layout:
+docker-build-worker-maboulangerie:
   extends:
     - .docker-build-common
   variables:
-    DOCKERFILE: "worker/layout/Dockerfile"
-    WORKING_DIR: "worker/layout"
+    DOCKERFILE: "worker/maboulangerie/Dockerfile"
+    WORKING_DIR: "worker/maboulangerie"
   before_script:
     - |
       SHORT_SHA=$(echo $CI_COMMIT_SHA | cut -c1-7)
@@ -135,86 +135,11 @@ docker-build-worker-ocr-layout:
         echo "Error: Could not extract appVersion from helm/Chart.yaml"
         exit 1
       fi
-      TAGS="muffin/worker-ocr-layout:$SHORT_SHA"
-      TAGS="$TAGS muffin/worker-ocr-layout:$CI_COMMIT_REF_SLUG"
-      TAGS="$TAGS muffin/worker-ocr-layout:$APP_VERSION"
+      TAGS="muffin/worker-maboulangerie:$SHORT_SHA"
+      TAGS="$TAGS muffin/worker-maboulangerie:$CI_COMMIT_REF_SLUG"
+      TAGS="$TAGS muffin/worker-maboulangerie:$APP_VERSION"
       if echo "$APP_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-        TAGS="$TAGS muffin/worker-ocr-layout:latest"
-      fi
-      export IMAGE_NAMES="$TAGS"
-      echo "Building with tags: $IMAGE_NAMES"
-
-docker-build-worker-ocr:
-  extends:
-    - .docker-build-common
-  variables:
-    DOCKERFILE: "worker/ocr/Dockerfile"
-    WORKING_DIR: "worker/ocr"
-  before_script:
-    - |
-      SHORT_SHA=$(echo $CI_COMMIT_SHA | cut -c1-7)
-      # See docker-build-backend: this pipeline never runs as a GitLab tag pipeline,
-      # so the version tag comes from the appVersion already committed to Chart.yaml.
-      APP_VERSION=$(grep '^appVersion:' helm/Chart.yaml | awk '{print $2}' | tr -d '"')
-      if [ -z "$APP_VERSION" ]; then
-        echo "Error: Could not extract appVersion from helm/Chart.yaml"
-        exit 1
-      fi
-      TAGS="muffin/worker-ocr:$SHORT_SHA"
-      TAGS="$TAGS muffin/worker-ocr:$CI_COMMIT_REF_SLUG"
-      TAGS="$TAGS muffin/worker-ocr:$APP_VERSION"
-      if echo "$APP_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-        TAGS="$TAGS muffin/worker-ocr:latest"
-      fi
-      export IMAGE_NAMES="$TAGS"
-      echo "Building with tags: $IMAGE_NAMES"
-
-docker-build-worker-ocr-table:
-  extends:
-    - .docker-build-common
-  variables:
-    DOCKERFILE: "worker/table/Dockerfile"
-    WORKING_DIR: "worker/table"
-  before_script:
-    - |
-      SHORT_SHA=$(echo $CI_COMMIT_SHA | cut -c1-7)
-      # See docker-build-backend: this pipeline never runs as a GitLab tag pipeline,
-      # so the version tag comes from the appVersion already committed to Chart.yaml.
-      APP_VERSION=$(grep '^appVersion:' helm/Chart.yaml | awk '{print $2}' | tr -d '"')
-      if [ -z "$APP_VERSION" ]; then
-        echo "Error: Could not extract appVersion from helm/Chart.yaml"
-        exit 1
-      fi
-      TAGS="muffin/worker-ocr-table:$SHORT_SHA"
-      TAGS="$TAGS muffin/worker-ocr-table:$CI_COMMIT_REF_SLUG"
-      TAGS="$TAGS muffin/worker-ocr-table:$APP_VERSION"
-      if echo "$APP_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-        TAGS="$TAGS muffin/worker-ocr-table:latest"
-      fi
-      export IMAGE_NAMES="$TAGS"
-      echo "Building with tags: $IMAGE_NAMES"
-
-docker-build-worker-ocr-vision:
-  extends:
-    - .docker-build-common
-  variables:
-    DOCKERFILE: "worker/vision/Dockerfile"
-    WORKING_DIR: "worker/vision"
-  before_script:
-    - |
-      SHORT_SHA=$(echo $CI_COMMIT_SHA | cut -c1-7)
-      # See docker-build-backend: this pipeline never runs as a GitLab tag pipeline,
-      # so the version tag comes from the appVersion already committed to Chart.yaml.
-      APP_VERSION=$(grep '^appVersion:' helm/Chart.yaml | awk '{print $2}' | tr -d '"')
-      if [ -z "$APP_VERSION" ]; then
-        echo "Error: Could not extract appVersion from helm/Chart.yaml"
-        exit 1
-      fi
-      TAGS="muffin/worker-ocr-vision:$SHORT_SHA"
-      TAGS="$TAGS muffin/worker-ocr-vision:$CI_COMMIT_REF_SLUG"
-      TAGS="$TAGS muffin/worker-ocr-vision:$APP_VERSION"
-      if echo "$APP_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-        TAGS="$TAGS muffin/worker-ocr-vision:latest"
+        TAGS="$TAGS muffin/worker-maboulangerie:latest"
       fi
       export IMAGE_NAMES="$TAGS"
       echo "Building with tags: $IMAGE_NAMES"

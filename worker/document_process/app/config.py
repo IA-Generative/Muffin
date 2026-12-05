@@ -1,5 +1,6 @@
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,9 +26,7 @@ class WorkerSettings(BaseSettings):
     # Extraction of the scanned pages by layout analysis, one pod per model (see app/ocr/). Worker-only
     # queues: unlike the ones above, the backend never sends to them.
     LAYOUT_QUEUE_NAME: str = "document_layout"
-    OCR_QUEUE_NAME: str = "document_ocr"
     TABLE_QUEUE_NAME: str = "document_table"
-    VISION_QUEUE_NAME: str = "document_vision"
 
     BACKEND_API_URL: str = "http://localhost:8000"
     WORKER_API_KEY: str = ""
@@ -37,11 +36,20 @@ class WorkerSettings(BaseSettings):
     AWS_SECRET_ACCESS_KEY: str = "rustfsadmin"
     AWS_BUCKET: str = "muffin-documents"
 
-    # Tesseract language code (ISO 639-2). "fra" covers French by default;
-    # override per-deployment if most documents are in another language.
-    OCR_LANGUAGE: str = "fra"
-    # What reads a scanned page: "tesseract" (liteparse's own OCR, the default) or "layout" (the OCR pods).
-    OCR_ENGINE: Literal["tesseract", "layout"] = "tesseract"
+    # The scanned pages are read by Maboulangerie: its layout, OCR, tables and Vlm services (app/ocr/).
+    # Maboulangerie's API, and the key of a client (mbc_..., not a worker's mbk_...). The service and the task that read
+    # a page: the OCR is one service with a task for each step.
+    MABOULANGERIE_URL: str = ""
+    MABOULANGERIE_CLIENT_API_KEY: SecretStr = SecretStr("")
+    MABOULANGERIE_OCR_SERVICE: str = "OCR"
+    MABOULANGERIE_OCR_TASK: str = "ocr"
+    # The score under which Maboulangerie drops a box of text.
+    MABOULANGERIE_OCR_MIN_SCORE: float = 0.5
+    # The service and the task that describe the images and tables of a page (the model is the service's), and the
+    # language of the descriptions.
+    MABOULANGERIE_VLM_SERVICE: str = "Vlm"
+    MABOULANGERIE_VLM_TASK: str = "image"
+    MABOULANGERIE_VLM_LANGUAGE: str = "French"
     # The DPI the pages handed to the OCR pods are rendered at.
     OCR_PAGE_DPI: int = 200
     # Which regions of a page are kept: under the score or the size (in pixels, on the smaller side), a
@@ -49,7 +57,7 @@ class WorkerSettings(BaseSettings):
     OCR_REGION_MIN_SCORE: float = 0.5
     OCR_REGION_MIN_PIXELS: int = 32
     OCR_MAX_REGIONS_PER_PAGE: int = 200
-    # A page is read by the OCR pods (OCR_ENGINE=layout) when liteparse says it was scanned or its text is garbled,
+    # A page is read by the OCR pods when liteparse says it was scanned or its text is garbled,
     # or when it has fewer than this many characters of native text and images on it (a blank page is not sent).
     OCR_SCANNED_MIN_CHARS: int = 20
     # Pages of a document in the pods' hands at once - a page's layout then its text. The extraction task waits for
@@ -65,10 +73,10 @@ class WorkerSettings(BaseSettings):
     # A table the table pod read scores at least this to be kept as reliable; under it, it is kept all the same, and
     # said to be doubtful (the structure of a borderless table read wrong scored 0.49, the right ones 1.0 and 0.999).
     OCR_TABLE_MIN_SCORE: float = 0.6
-    # The images and the tables of a scanned page are described while it is read (#411), by what the collection chose
-    # (its caption_engine): the vision pod (Florence-2, "local") or a model of the hub that reads images ("openai").
-    # Without the pod deployed (false), the local engine describes nothing - the page is read as before.
-    VISION_POD_ENABLED: bool = False
+    # The images and the tables of a scanned page are described while it is read (#411), by Maboulangerie's Vlm
+    # service (one model, the service's - the collection's caption_engine no longer chooses). Off: the page is read
+    # without descriptions.
+    CAPTION_ENABLED: bool = False
     # An image is described when its smaller side is at least this many pixels of the page (a rule, a bullet or a
     # stamp is not worth a description), and only the CAPTION_MAX_PER_PAGE biggest of a page are. The document's cap
     # is counted by extraction task: a long PDF is extracted by ranges of pages, each its own count.
@@ -77,15 +85,10 @@ class WorkerSettings(BaseSettings):
     CAPTION_MAX_PER_DOCUMENT: int = 50
     # A table read as a table is described too (its marker says what it is about).
     CAPTION_TABLES: bool = True
-    # Florence-2 answers in English: the descriptions are translated by the pipeline's model. Off, they stay English.
-    CAPTION_TRANSLATE: bool = True
     # A description is short in the page's text: cut here, at a word.
     CAPTION_MAX_CHARS: int = 600
     # How long the descriptions of a page may take. Past it, the page is kept without them - it is not read again.
     CAPTION_STAGE_TIMEOUT_SECONDS: int = 5 * 60
-    # Descriptions asked of the hub at once, for the "openai" engine.
-    CAPTION_HUB_CONCURRENCY: int = 4
-    CAPTION_HUB_MAX_TOKENS: int = 300
     # Part of the extraction's fingerprint (#300): raise it when the models of the pods change (the pods hold
     # the models, not this worker), or a file extracted with the former ones would be taken for extracted with the
     # new.
@@ -161,7 +164,6 @@ class WorkerSettings(BaseSettings):
     ZIP_IMPORT_MAX_FILE_BYTES: int | None = None
     ZIP_IMPORT_MAX_RATIO: int | None = 100
     ZIP_IMPORT_MAX_DEPTH: int | None = None
-    TESSDATA_PATH: str | None = None
 
     # A tabular file's text page (the CSV of a sheet, for being read: chunking skips it): this many rows of each sheet.
     # The rest is in the sheet's typed copy, which SQL reads.

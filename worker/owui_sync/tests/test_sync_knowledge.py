@@ -83,6 +83,8 @@ def test_the_read_grants_become_who_it_is_shared_with(run):
     assert body["group_external_ids"] == ["g1"]
     assert body["write_group_external_ids"] == []
     assert result["readers_without_subject"] == 1
+    # The reader without a Keycloak subject is invited by email instead of being left out.
+    assert body["pending_shares"] == [{"email": "u2@example.test", "permission": "read"}]
 
 
 def test_a_reader_who_also_writes_in_open_webui_writes_in_muffin(run):
@@ -187,3 +189,55 @@ def test_what_is_wrong_with_the_vectors_goes_with_the_collection(run, vectors):
     body, _ = run([], {"owner": _user("owner", "kc-owner")})
 
     assert body["vector_problems"] and any("another-model" in problem for problem in body["vector_problems"])
+
+
+def test_the_knowledge_base_is_kept_whole_with_its_own_dates(run):
+    import app.owui_client as client
+
+    owui_knowledge = {
+        "id": "kb1",
+        "user_id": "owner",
+        "name": "Procédures",
+        "meta": {"color": "red"},
+        "access_control": None,
+        "created_at": 1_700_000_000,
+        "updated_at": 1_700_000_500,
+        "files": [{"id": "f1"}],
+        "a_field_of_a_later_version": 7,
+    }
+    model = client.OwuiKnowledge.model_validate(owui_knowledge)
+    assert model.model_dump()["a_field_of_a_later_version"] == 7
+
+    body, _ = run([], {"owner": _user("owner", "kc-owner")})
+
+    assert body["external_created_at"] is None and body["external_updated_at"] is None  # none in this fixture
+    assert "files" not in body["external_data"]
+    assert body["external_data"]["name"] == "Procédures"
+
+
+def test_the_dates_open_webui_gives_are_read_in_seconds_or_in_nanoseconds():
+    assert tasks.from_epoch(1_700_000_000) == "2023-11-14T22:13:20+00:00"
+    assert tasks.from_epoch(1_700_000_000_000) == "2023-11-14T22:13:20+00:00"
+    assert tasks.from_epoch(1_700_000_000_000_000_000) == "2023-11-14T22:13:20+00:00"
+    assert tasks.from_epoch(None) is None
+
+
+def test_a_reader_without_subject_who_also_writes_is_invited_to_write(run):
+    users = {"owner": _user("owner", "kc"), "u2": _user("u2", None)}
+    body, _ = run([_grant("user", "u2"), _grant("user", "u2", "write")], users)
+
+    assert body["pending_shares"] == [{"email": "u2@example.test", "permission": "write"}]
+    assert body["user_shares"] == []
+
+
+def test_the_grants_that_are_not_copied_are_kept_in_the_dump(run):
+    body, _ = run(
+        [_grant("user", "u1", "write"), _grant("user", "*", "write"), _grant("user", "*")],
+        {"owner": _user("owner", "kc")},
+    )
+
+    lost = body["external_data"]["grants_not_copied"]
+    assert {(grant["principal_type"], grant["principal_id"], grant["permission"]) for grant in lost} == {
+        ("user", "*", "write"),
+        ("user", "u1", "write"),
+    }

@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, Field
 
@@ -23,6 +24,10 @@ class DocumentSyncIn(BaseModel):
     # The text the other system extracted from the whole file: no page boundary survives its extraction.
     text: str = ""
     chunks: list[ChunkSyncIn] = Field(default_factory=list)
+    # The whole of what the other system has of it (its meta, path, hash...), and its own dates.
+    external_data: dict | None = None
+    external_created_at: datetime | None = None
+    external_updated_at: datetime | None = None
 
 
 class DocumentSyncOut(BaseModel):

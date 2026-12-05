@@ -566,7 +566,7 @@ async function refreshShares(collectionId: string) {
   }
 }
 
-// What is shared with: an email or a Keycloak group typed in (`identifier`), or one of the groups made in Muffin
+// What is shared with: an email typed in (`identifier`), or one of the groups of Muffin
 // (`groupId`, #455). `permission` is what the share lets: read, or also change (#454).
 interface ShareTarget {
   subjectType: ShareSubjectType

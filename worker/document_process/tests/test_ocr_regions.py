@@ -8,7 +8,6 @@ import pytest
 from PIL import Image
 
 from app import reuse, task_logging, tasks
-from app.config import settings
 from app.ocr.contracts import Box, PageLayout, Region, RegionType
 from app.ocr.crop import crop_region
 from app.ocr.regions import MAX_REGIONS, regions_of
@@ -121,16 +120,6 @@ def test_a_page_read_by_the_pods_is_written_with_its_layout(backend, monkeypatch
     assert calls[2]["regions"] == []
 
 
-def test_the_default_engine_sends_every_page_without_layout(backend, monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "tesseract")
-    result = SimpleNamespace(pages=[_page(1), _page(2)], screenshots=[])
-    monkeypatch.setattr(tasks._shared, "parse_file", MagicMock(return_value=result))
-
-    tasks.process_document("doc-1")
-
-    assert [call.kwargs["regions"] for call in backend.add_page.call_args_list] == [[], []]
-
-
 def test_the_client_sends_the_regions_only_when_it_has_them(monkeypatch):
     from app.backend_client import BackendClient
 
@@ -152,7 +141,6 @@ def test_the_client_sends_the_regions_only_when_it_has_them(monkeypatch):
 
 def test_the_layout_is_part_of_what_an_extraction_by_the_pods_is(monkeypatch):
     """An extraction made before the layout was kept has none: it must not be reused as if it had."""
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
     assert reuse._ocr_pods()["regions"] == 1
 
 

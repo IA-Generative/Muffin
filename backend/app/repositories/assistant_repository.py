@@ -149,14 +149,3 @@ class AssistantRepository:
             )
             .values(status=ShareStatus.ACTIVE, subject_id=user_id, invited_identifier_hash=None)
         )
-
-    async def resolve_pending_group_shares(self, group_hash: str, group_id: str) -> None:
-        await self.db.execute(
-            update(AssistantShare)
-            .where(
-                AssistantShare.subject_type == ShareSubjectType.GROUP,
-                AssistantShare.status == ShareStatus.PENDING,
-                AssistantShare.invited_identifier_hash == group_hash,
-            )
-            .values(status=ShareStatus.ACTIVE, subject_id=group_id, invited_identifier_hash=None)
-        )

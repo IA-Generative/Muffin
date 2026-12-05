@@ -325,3 +325,68 @@ async def test_when_a_copy_was_synchronised_and_what_is_wrong_with_its_vectors_a
     await _put(client)
     async with async_session_factory() as session:
         assert (await session.get(Collection, uuid.UUID(first["id"]))).sync_problems is None
+
+
+async def test_what_the_other_system_had_of_a_collection_is_kept_whole_with_its_dates(client):
+    data = {"id": "kb1", "meta": {"color": "red"}, "access_control": None}
+    await _put(
+        client,
+        external_data=data,
+        external_created_at="2023-11-14T22:13:20Z",
+        external_updated_at="2023-11-15T08:00:00Z",
+    )
+    # Run again with another dump: the copy follows it, nothing is added twice.
+    await _put(client, external_data={**data, "meta": {"color": "blue"}}, external_created_at="2023-11-14T22:13:20Z")
+
+    async with async_session_factory() as session:
+        collection = (await session.scalars(select(Collection).where(Collection.external_id == "kb1"))).one()
+    assert collection.external_data["meta"] == {"color": "blue"}
+    assert collection.external_created_at == datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC)
+    assert collection.external_updated_at is None
+    # The row's own dates are those of the copy, not of the other system.
+    assert collection.created_at.year >= 2026
+
+
+async def _share_rows(collection_id) -> list[CollectionShare]:
+    async with async_session_factory() as session:
+        return list(
+            await session.scalars(select(CollectionShare).where(CollectionShare.collection_id == collection_id))
+        )
+
+
+async def test_a_reader_known_by_email_only_is_invited_and_let_in_when_they_sign_in(client):
+    from app.routers.auth import _resolve_pending_shares
+
+    body = (await _put(client, pending_shares=[{"email": "Julie@Example.com", "permission": "write"}])).json()
+    assert body["shares_added"] == 1
+    again = (await _put(client, pending_shares=[{"email": "julie@example.com", "permission": "write"}])).json()
+    assert (again["shares_added"], again["shares_removed"]) == (0, 0)
+
+    shares = await _share_rows(body["id"])
+    assert [(share.status, share.subject_id, share.permission, share.display_hint) for share in shares] == [
+        ("pending", None, "write", "j***@e***.c***")
+    ]
+    async with async_session_factory() as session:
+        await _resolve_pending_shares(session, {"user_id": "julie-sub", "email": "julie@example.com", "groups": []})
+        await session.commit()
+
+    # They signed in: the next synchronisation keeps their share, does not invite them again.
+    again = (await _put(client, pending_shares=[{"email": "julie@example.com", "permission": "write"}])).json()
+    assert (again["shares_added"], again["shares_removed"]) == (0, 0)
+    shares = await _share_rows(body["id"])
+    assert [(share.status, share.subject_id) for share in shares] == [("active", "julie-sub")]
+
+    # What the other system says of it goes on: read only now, then nothing.
+    changed = (await _put(client, pending_shares=[{"email": "julie@example.com", "permission": "read"}])).json()
+    assert changed["shares_updated"] == 1
+    assert (await _share_rows(body["id"]))[0].permission == "read"
+    gone = (await _put(client)).json()
+    assert gone["shares_removed"] == 1
+    assert await _share_rows(body["id"]) == []
+
+
+async def test_an_invitation_gone_from_the_other_system_is_withdrawn(client):
+    body = (await _put(client, pending_shares=[{"email": "a@example.com"}, {"email": "b@example.com"}])).json()
+    assert body["shares_added"] == 2
+    await _put(client, pending_shares=[{"email": "a@example.com"}])
+    assert len(await _share_rows(body["id"])) == 1

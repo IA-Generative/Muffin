@@ -1,7 +1,9 @@
 import enum
 import uuid
+from datetime import datetime
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDMixin
@@ -39,9 +41,26 @@ class Group(UUIDMixin, TimestampMixin, Base):
         String(16), nullable=False, default=ResourceSource.MUFFIN, server_default="muffin"
     )
     external_id: Mapped[str | None] = mapped_column(String, nullable=True)
-    # Keycloak subject of the person who made it and manages it (#455). None for a group copied from another
-    # system: nobody owns it, only the synchronisation changes it.
+    # What the other system had of a copied group, whole (its owner, permissions, dates...), so that nothing is lost
+    # by copying it, and the id of the group it sits in there: that group may be copied after this one.
+    external_data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    external_parent_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    # When Muffin took a copied group over (#595): from then on it is managed here like one made here, and the
+    # synchronisation leaves it alone. `source` and `external_id` stay, as the memory of where it came from.
+    adopted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Keycloak subject of the person who made it and manages it (#455). A group copied from another system is managed
+    # by nobody, only the synchronisation changes it: it has an owner only if the other system knew one.
     owner_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    # The group this one sits in. A share to a group reaches the members of the groups under it too (the people of
+    # "Direction > Finance" see what is shared with "Direction"), the other way round nothing is inherited.
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("groups.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+
+    @property
+    def is_copy(self) -> bool:
+        """Copied from another system and still that system's to write: nobody here manages it."""
+        return self.source != ResourceSource.MUFFIN and self.adopted_at is None
 
 
 class MemberStatus(enum.StrEnum):
@@ -73,6 +92,9 @@ class GroupMember(UUIDMixin, Base):
     )
     # HMAC of the normalised email invited, cleared once the person signed in and the member is active.
     invited_identifier_hash: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    # The hash of the email the synchronisation invited them by, kept once they signed in (unlike the one above): the
+    # next synchronisation still finds them again, and does not drop them to invite them a second time.
+    origin_identifier_hash: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     # "j***@e***.com": what the owner sees of a pending invitation, never the address again.
     display_hint: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at = mapped_column(DateTime(timezone=True), server_default=func.now())

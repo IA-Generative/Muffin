@@ -2,6 +2,6 @@ export interface User {
   name: string
   email: string
   isAdmin: boolean
-  // Keycloak groups from the token's `groups` claim (e.g. "/engineering") - offered when sharing.
+  // Ids of the groups of Muffin the person is in (their parents included) - never read from the Keycloak token.
   groups: string[]
 }

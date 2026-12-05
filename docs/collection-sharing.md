@@ -1,22 +1,23 @@
 # Partage et visibilité des collections
 
 Documente l'architecture mise en place par #13/#26 (visibilité `private`/`public`,
-partage par email/groupe Keycloak) et surtout les **limites connues et non corrigées**,
+partage par email ou par groupe de Muffin) et surtout les **limites connues et non corrigées**,
 pour qu'elles puissent être reprises plus tard sans avoir à ré-auditer tout le code.
 
 ## Architecture en bref
 
 - `Collection.visibility` (`private` par défaut, `public`) - une collection publique est
   visible et cherchable en lecture seule par tout utilisateur authentifié.
-- `CollectionShare` (partage direct par utilisateur ou par groupe Keycloak) fonctionne par
+- `CollectionShare` (partage direct par utilisateur ou par groupe de Muffin) fonctionne par
   **invitation hashée, jamais par recherche live** :
   - `POST /api/collections/{id}/shares` (`backend/app/services/collection_service.py::create_share`)
     ne fait **aucun** appel à Keycloak. Il calcule `HMAC-SHA256(identifiant normalisé, SHARE_INVITE_PEPPER)`
     (`backend/app/core/sharing.py`) et crée une ligne `CollectionShare` `status=pending`,
     `subject_id=NULL`, `invited_identifier_hash=<hash>`.
   - À chaque connexion BFF (`POST /api/auth/callback`, `backend/app/routers/auth.py::_resolve_pending_shares`),
-    les invitations `pending` dont le hash correspond à l'email ou à l'un des groupes du token
-    (déjà vérifiés par Keycloak) sont promues `active` avec `subject_id` résolu.
+    les invitations `pending` dont le hash correspond à l'email du token
+    (déjà vérifié par Keycloak) sont promues `active` avec `subject_id` résolu. Un partage avec un groupe se fait
+    avec un groupe de Muffin (`group_id`) et est actif tout de suite : les groupes du token Keycloak ne sont plus lus.
   - Aucun client Keycloak Admin, aucun service account : tout est dérivé du token déjà vérifié.
 - `CollectionRepository.list_accessible`/`get_accessible`/`list_all_accessible`
   (`backend/app/repositories/collection_repository.py`) : owner OR `visibility=public` OR
@@ -132,23 +133,10 @@ collection (spam de la table `collection_shares`). Ce n'est plus un risque de fu
 `/api/auth/login`, voir `backend/app/routers/auth.py::LOGIN_RATE_LIMIT`) sur une clé du type
 `f"share:{user.user_id}"`.
 
-### 4. Pas de sélecteur de groupe dans l'UI
+### 4. Sélecteur de groupe
 
-*Depuis #455, les groupes faits dans Muffin se choisissent dans une liste. Reste vrai pour un groupe Keycloak qui n'est pas dans le token de
-l'appelant : son chemin se tape.*
-
-**Fichier** : `frontend/src/components/CollectionAccessSettings.vue` (section "Partages")
-
-L'owner doit taper le chemin exact du groupe Keycloak (`/muffin-dev-team`) à la main - aucune
-liste, aucune autocomplétion. C'est un choix assumé (voir la discussion qui a mené à #26) pour
-ne jamais faire de recherche live côté Keycloak, mais reste ergonomiquement rugueux.
-
-**Piste si on veut l'améliorer sans réintroduire de lookup live** : miroir local des groupes
-"vus" passivement à la connexion (comme `RequestContext.groups` l'est déjà), matérialisé dans
-une table `keycloak_groups (id, name)` alimentée à chaque login - le sélecteur ne listerait
-que les groupes déjà rencontrés, pas les groupes flambant neufs sans membre connecté depuis le
-déploiement. Cette option avait été évaluée puis écartée au profit de la saisie libre - voir
-l'historique de la conversation ayant produit #26 pour le détail du compromis.
+Les groupes sont ceux de Muffin (table `groups`) et se choisissent dans une liste ; la revendication `groups` du
+token Keycloak n'est plus lue. Aucune saisie de chemin de groupe.
 
 ### 5. Pas de test end-to-end navigateur automatisé dans le repo
 

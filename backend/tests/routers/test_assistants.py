@@ -11,14 +11,16 @@ from qdrant_client import QdrantClient
 from sqlalchemy import delete, select
 
 from app.core.security.factory import RequestContext, get_current_user
-from app.core.sharing import hash_identifier, normalize_email, normalize_group
+from app.core.sharing import hash_identifier, normalize_email
 from app.db import async_session_factory
 from app.main import app
 from app.models.assistant import Assistant
 from app.models.collection import Collection, CollectionVisibility
 from app.models.conversation import Conversation
+from app.models.group import Group
 from app.models.run import Run
 from app.repositories.assistant_repository import AssistantRepository
+from app.repositories.group_repository import GroupRepository
 from app.services import assistant_search_service, assistant_service, search_service, vector_store
 
 ALICE, BOB, CARL = "alice", "bob", "carl"
@@ -44,6 +46,7 @@ async def client():
         await session.execute(delete(Run))
         await session.execute(delete(Conversation))
         await session.execute(delete(Assistant))
+        await session.execute(delete(Group))
         await session.execute(delete(Collection))
         await session.commit()
 
@@ -71,20 +74,18 @@ async def make(client, **fields) -> dict:
 
 
 async def share_with(client, assistant: dict, *, email: str | None = None, group: str | None = None, **extra) -> dict:
-    body = {"subject_type": "user", "identifier": email} if email else {"subject_type": "group", "identifier": group}
+    body = {"subject_type": "user", "identifier": email} if email else {"subject_type": "group", "group_id": group}
     response = await client.post(f"/api/assistants/{assistant['id']}/shares", json={**body, **extra})
     assert response.status_code == 201, response.text
     return response.json()
 
 
-async def logs_in(user_id: str, *, email: str | None = None, groups: list[str] | None = None) -> None:
-    """What the login does for the invitations typed under this email and these groups."""
+async def logs_in(user_id: str, *, email: str | None = None) -> None:
+    """What the login does for the invitations typed under this email."""
     async with async_session_factory() as session:
         repository = AssistantRepository(session)
         if email:
             await repository.resolve_pending_user_shares(hash_identifier(normalize_email(email)), user_id)
-        for group in groups or []:
-            await repository.resolve_pending_group_shares(hash_identifier(normalize_group(group)), group)
         await session.commit()
 
 
@@ -238,11 +239,14 @@ async def test_an_assistant_shared_by_email_reaches_that_person_when_they_log_in
 
 async def test_an_assistant_shared_with_a_group_reaches_its_members(client):
     created = await make(client)
-    await share_with(client, created, group="/RH")
-    await logs_in(BOB, groups=["/rh"])
-    become(BOB, groups=["/rh"])
+    async with async_session_factory() as session:
+        group = await GroupRepository(session).create(ALICE, "RH", "")
+        await session.commit()
+    group_id = str(group.id)
+    await share_with(client, created, group=group_id)
+    become(BOB, groups=[group_id])
     in_group = (await client.get("/api/assistants")).json()
-    become(CARL, groups=["/finance"])
+    become(CARL, groups=["finance"])
     outside = (await client.get("/api/assistants")).json()
 
     assert [a["id"] for a in in_group] == [created["id"]] and outside == []

@@ -72,7 +72,6 @@ class ApiKeyService:
             scopes=list(dict.fromkeys(body.scopes)),
             expires_at=now + timedelta(days=days),
             owner_email=user.email or None,
-            owner_groups=list(user.groups),
         )
         await self.db.commit()
         # Never the key itself: who made which key, and when.
@@ -105,13 +104,12 @@ class ApiKeyService:
             raise ApiKeyRateLimitedError
         await self.keys.touch(row.id, now, _TOUCH_EVERY_SECONDS)
         await self.db.commit()
-        # Their groups in Muffin are looked up now, as for a session; those of Keycloak are what they were when the
-        # owner last logged in, a key having no token to read them from. Never an administrator.
-        groups = list(dict.fromkeys([*row.owner_groups, *await GroupRepository(self.db).group_ids_of(row.user_id)]))
+        # Their groups are looked up now, as for a session, a key having no token. Never an administrator.
+        groups = await GroupRepository(self.db).group_ids_of(row.user_id)
         return RequestContext(
             user_id=row.user_id, email=row.owner_email or "", roles=["user"], is_admin=False, groups=groups
         )
 
-    async def refresh_owner(self, user_id: str, email: str | None, groups: list[str]) -> None:
-        await self.keys.refresh_owner(user_id, email, groups)
+    async def refresh_owner(self, user_id: str, email: str | None) -> None:
+        await self.keys.refresh_owner(user_id, email)
         await self.db.commit()

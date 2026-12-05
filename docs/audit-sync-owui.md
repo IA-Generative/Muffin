@@ -92,6 +92,29 @@ Ce qui **fonctionne déjà** avec le même Qdrant et le même S3, sans rien chan
 5. #10 : adoption des groupes, au moment d'arrêter la synchro.
 6. #12 : retraitement optionnel, collection par collection.
 
+## 5 bis. Ce que la copie garde d'Open WebUI (#593)
+
+Chaque collection et chaque document copiés gardent, en plus de leurs colonnes, `external_data` : l'objet d'Open WebUI en entier (métadonnées, `access_control`, chemin et `hash` du fichier, champs ajoutés par une version plus récente). Les colonnes servent à Muffin, `external_data` sert à ne rien perdre ; en cas d'écart la colonne gagne. Deux choses n'y sont pas, car Muffin les a déjà : la liste des fichiers d'une base (ce sont des documents) et le texte extrait d'un fichier (`data`, c'est sa page).
+
+Les dates d'Open WebUI sont dans `external_created_at` et `external_updated_at`. `created_at` et `updated_at` restent ceux de la ligne dans Muffin : ils disent quand elle a été copiée. Open WebUI écrit des secondes, parfois des nanosecondes ; le worker convertit les deux.
+
+## 5 ter. Les accès d'une base copiée (#594)
+
+- Un lecteur d'Open WebUI sans compte Keycloak n'est plus laissé de côté : il est invité par le hachage de son e-mail (`collection_shares`, statut `pending`), comme un partage fait dans Muffin, et reçoit l'accès à sa première connexion. Un droit d'écriture en plus d'une lecture est copié aussi.
+- `origin_identifier_hash` (sur `collection_shares` et `group_members`) garde le hachage de l'e-mail après la connexion. Sans lui, la synchronisation suivante aurait retiré la personne devenue active, puis l'aurait invitée de nouveau. Le même défaut existait pour les membres de groupes invités par e-mail ; il est corrigé.
+- Lecture pour tout le monde (`*`) : la collection devient publique. L'écriture pour tout le monde, et une écriture sans lecture, ne sont toujours pas copiées (Muffin n'est jamais plus généreux qu'Open WebUI) ; elles sont listées dans `external_data.grants_not_copied` de la collection.
+- Un accès retiré dans Open WebUI est retiré dans Muffin à la synchronisation suivante, invitations comprises.
+
+## 5 quater. Reprendre la main (#595)
+
+Routes d'administration (`/api/admin/owui-sync/…`), réservées aux administrateurs :
+
+- `PUT /collections/{id}/owner` : donne une collection copiée à quelqu'un qui peut se connecter (sujet Keycloak). L'ancien propriétaire (`owui:<id>` ou autre) n'a plus que les droits de ses partages. La synchronisation ne remplace jamais un propriétaire donné par un administrateur par un `owui:<id>` ; si Open WebUI donne un vrai sujet, c'est lui qui gagne, comme avant.
+- `POST /groups/{id}/adopt` et `POST /groups/adopt` (tous) : un groupe copié devient un groupe de Muffin (`adopted_at`, comme pour les collections). Ses membres et les partages qui le visent ne changent pas. Le propriétaire donné sert pour les groupes qui n'en ont pas : celui qu'Open WebUI a donné est gardé. `source` et `external_id` restent, comme mémoire.
+- La synchronisation ne réécrit ni ne supprime un groupe adopté, et ne le propose pas à la suppression.
+
+Pas encore fait : donner un propriétaire par e-mail (résolu à la connexion), une table de correspondance en lot, et le signalement dans l'interface.
+
 ## 6. À vérifier avant de décider
 
 - Volumes réels (fichiers, chunks) pour chiffrer #12 et #13.

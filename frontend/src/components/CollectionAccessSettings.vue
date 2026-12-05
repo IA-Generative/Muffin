@@ -4,7 +4,6 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import '../assets/settings-form.css'
 import { useCollections } from '../composables/useCollections'
-import { useCurrentUser } from '../composables/useCurrentUser'
 import { useGroups } from '../composables/useGroups'
 import type { Collection, SharePermission, ShareSubjectType } from '../types/collection'
 import SettingsField from './SettingsField.vue'
@@ -13,7 +12,7 @@ import SettingsSection from './SettingsSection.vue'
 const props = defineProps<{ collection: Collection }>()
 const { updateVisibility, createShare, updateSharePermission, deleteShare, shareError } = useCollections()
 
-// Les groupes faits dans Muffin (#455) : ceux qu'on a créés ou dont on fait partie.
+// Les groupes de Muffin (#455), les seuls : ceux qu'on a créés ou dont on fait partie.
 const { groups: muffinGroups, refreshGroups } = useGroups()
 onMounted(refreshGroups)
 
@@ -39,43 +38,18 @@ function applyVisibility() {
   updateVisibility(props.collection.id, visibilityDraft.value)
 }
 
-type ShareKind = ShareSubjectType | 'muffin-group'
-const shareKind = ref<ShareKind>('user')
+const shareKind = ref<ShareSubjectType>('user')
 const sharePermission = ref<SharePermission>('read')
 const shareIdentifier = ref('')
-const muffinGroupId = ref('')
+const groupId = ref('')
 
-// Le type envoyé au serveur : un groupe de Muffin est un groupe, désigné par son id.
-const shareSubjectType = computed<ShareSubjectType>(() => (shareKind.value === 'user' ? 'user' : 'group'))
-
-// Les groupes de l'utilisateur sont proposés en liste ; « Autre groupe » garde la saisie libre
-// pour un groupe dont il n'est pas membre.
-const { user: currentUser } = useCurrentUser()
-const myGroups = computed(() => currentUser.value?.groups ?? [])
-const OTHER_GROUP = '__other__'
-const groupChoice = ref(OTHER_GROUP)
-const isFreeGroup = computed(() => myGroups.value.length === 0 || groupChoice.value === OTHER_GROUP)
-
-watch(
-  [shareKind, myGroups],
-  () => {
-    if (shareKind.value === 'group' && !myGroups.value.includes(groupChoice.value)) {
-      groupChoice.value = myGroups.value[0] ?? OTHER_GROUP
-    }
-  },
-  { immediate: true },
-)
-
-const shareTarget = computed(() => {
-  if (shareKind.value === 'muffin-group') return muffinGroupId.value
-  return shareKind.value === 'group' && !isFreeGroup.value ? groupChoice.value : shareIdentifier.value.trim()
-})
+const shareTarget = computed(() => (shareKind.value === 'group' ? groupId.value : shareIdentifier.value.trim()))
 
 function submitShare() {
   if (!shareTarget.value) return
   createShare(props.collection.id, {
-    subjectType: shareSubjectType.value,
-    ...(shareKind.value === 'muffin-group' ? { groupId: shareTarget.value } : { identifier: shareTarget.value }),
+    subjectType: shareKind.value,
+    ...(shareKind.value === 'group' ? { groupId: shareTarget.value } : { identifier: shareTarget.value }),
     permission: sharePermission.value,
   })
   shareIdentifier.value = ''
@@ -127,56 +101,43 @@ const sharesSummary = computed(() => {
             <div class="access__share-form">
               <select :id="id" v-model="shareKind" class="fr-select" aria-label="Type de destinataire">
                 <option value="user">Email</option>
-                <option value="muffin-group">Groupe Muffin</option>
-                <option value="group">Groupe Keycloak</option>
+                <option value="group">Groupe</option>
               </select>
               <select
-                v-if="shareKind === 'muffin-group'"
-                id="share-muffin-group"
-                v-model="muffinGroupId"
+                v-if="shareKind === 'group'"
+                id="share-group"
+                v-model="groupId"
                 class="fr-select"
-                aria-label="Groupe Muffin"
+                aria-label="Groupe"
               >
                 <option value="" disabled>Choisir un groupe…</option>
                 <option v-for="group in muffinGroups" :key="group.id" :value="group.id">{{ group.name }}</option>
               </select>
-              <select
-                v-if="shareKind === 'group' && myGroups.length"
-                id="share-group"
-                v-model="groupChoice"
-                class="fr-select"
-                aria-label="Groupe"
-              >
-                <optgroup label="Vos groupes">
-                  <option v-for="group in myGroups" :key="group" :value="group">{{ group }}</option>
-                </optgroup>
-                <option :value="OTHER_GROUP">Autre groupe (saisie libre)…</option>
-              </select>
               <div class="access__share-row">
                 <input
-                  v-if="shareKind === 'user' || (shareKind === 'group' && isFreeGroup)"
+                  v-if="shareKind === 'user'"
                   id="share-identifier"
                   v-model="shareIdentifier"
                   type="text"
-                  aria-label="Adresse email ou nom du groupe"
-                  :placeholder="shareKind === 'user' ? 'personne@exemple.fr' : '/nom-du-groupe'"
+                  aria-label="Adresse email"
+                  placeholder="personne@exemple.fr"
                 />
                 <select v-model="sharePermission" class="fr-select access__permission" aria-label="Droit accordé">
                   <option value="read">{{ PERMISSION_LABEL.read }}</option>
                   <option value="write">{{ PERMISSION_LABEL.write }}</option>
                 </select>
                 <button type="submit" class="fr-btn fr-btn--sm" :disabled="!shareTarget">
-                  {{ shareKind === 'muffin-group' ? 'Partager' : 'Inviter' }}
+                  {{ shareKind === 'group' ? 'Partager' : 'Inviter' }}
                 </button>
               </div>
             </div>
           </template>
         </SettingsField>
         <p class="sf-hint">
-          Un email ou un groupe Keycloak n'est pas vérifié ici : l'invitation s'active à la prochaine connexion de la
-          personne ou d'un membre du groupe. Un groupe Muffin est actif tout de suite. « Lecture et écriture » permet aussi
-          de modifier les documents vivants, mais pas les réglages, le partage ni la suppression, qui restent au propriétaire.
-          Un partage s'applique aussi aux sous-collections.
+          Un email n'est pas vérifié ici : l'invitation s'active à la prochaine connexion de la personne. Un groupe est
+          actif tout de suite. « Lecture et écriture » permet aussi de modifier les documents vivants, mais pas les
+          réglages, le partage ni la suppression, qui restent au propriétaire. Un partage s'applique aussi aux
+          sous-collections.
         </p>
         <p v-if="shareError" class="sf-error" role="alert">{{ shareError }}</p>
       </form>

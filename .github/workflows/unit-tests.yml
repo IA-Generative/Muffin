@@ -83,7 +83,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           python-version: ${{ inputs.PYTHON_VERSION }}
           enable-cache: true
@@ -123,7 +123,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           python-version: ${{ inputs.PYTHON_VERSION }}
           enable-cache: true
@@ -143,8 +143,8 @@ jobs:
           working-directory: worker/document_process
           max-crap: "110"
 
-  unit-tests-worker-ocr-ocr-layout:
-    name: worker/layout
+  unit-tests-worker-maboulangerie:
+    name: worker/maboulangerie
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -153,114 +153,24 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           python-version: ${{ inputs.PYTHON_VERSION }}
           enable-cache: true
-          cache-dependency-glob: worker/layout/uv.lock
+          cache-dependency-glob: worker/maboulangerie/uv.lock
 
       - name: Install worker dependencies
-        working-directory: worker/layout
+        working-directory: worker/maboulangerie
         run: uv sync --group dev
 
       - name: Run tests
-        working-directory: worker/layout
+        working-directory: worker/maboulangerie
         run: uv run --with pytest-cov pytest --cov=app --cov-branch --cov-report=lcov:lcov.info
 
       - name: CRAP gate
         uses: ./.github/actions/crap-gate
         with:
-          working-directory: worker/layout
-          max-crap: "30"
-
-  unit-tests-worker-ocr:
-    name: worker/ocr
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          python-version: ${{ inputs.PYTHON_VERSION }}
-          enable-cache: true
-          cache-dependency-glob: worker/ocr/uv.lock
-
-      - name: Install worker dependencies
-        working-directory: worker/ocr
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: worker/ocr
-        run: uv run --with pytest-cov pytest --cov=app --cov-branch --cov-report=lcov:lcov.info
-
-      - name: CRAP gate
-        uses: ./.github/actions/crap-gate
-        with:
-          working-directory: worker/ocr
-          max-crap: "30"
-
-  unit-tests-worker-ocr-table:
-    name: worker/table
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          python-version: ${{ inputs.PYTHON_VERSION }}
-          enable-cache: true
-          cache-dependency-glob: worker/table/uv.lock
-
-      - name: Install worker dependencies
-        working-directory: worker/table
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: worker/table
-        run: uv run --with pytest-cov pytest --cov=app --cov-branch --cov-report=lcov:lcov.info
-
-      - name: CRAP gate
-        uses: ./.github/actions/crap-gate
-        with:
-          working-directory: worker/table
-          max-crap: "30"
-
-  unit-tests-worker-ocr-vision:
-    name: worker/vision
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          python-version: ${{ inputs.PYTHON_VERSION }}
-          enable-cache: true
-          cache-dependency-glob: worker/vision/uv.lock
-
-      - name: Install worker dependencies
-        working-directory: worker/vision
-        run: uv sync --group dev
-
-      - name: Run tests
-        working-directory: worker/vision
-        run: uv run --with pytest-cov pytest --cov=app --cov-branch --cov-report=lcov:lcov.info
-
-      - name: CRAP gate
-        uses: ./.github/actions/crap-gate
-        with:
-          working-directory: worker/vision
+          working-directory: worker/maboulangerie
           max-crap: "30"
 
   unit-tests-worker-owui-sync:
@@ -273,7 +183,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           python-version: ${{ inputs.PYTHON_VERSION }}
           enable-cache: true
@@ -303,7 +213,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           python-version: ${{ inputs.PYTHON_VERSION }}
           enable-cache: true
@@ -333,7 +243,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           python-version: ${{ inputs.PYTHON_VERSION }}
           enable-cache: true
@@ -357,7 +267,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           python-version: ${{ inputs.PYTHON_VERSION }}
           enable-cache: true
@@ -387,7 +297,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
           python-version: ${{ inputs.PYTHON_VERSION }}
           enable-cache: true

@@ -35,23 +35,13 @@
         },
         {
           "type": "toml",
-          "path": "worker/layout/pyproject.toml",
+          "path": "worker/maboulangerie/pyproject.toml",
           "jsonpath": "project.version"
         },
         {
           "type": "toml",
-          "path": "worker/layout/uv.lock",
-          "jsonpath": "$.package[?(@.name.value=='muffin-worker-ocr-layout')].version"
-        },
-        {
-          "type": "toml",
-          "path": "worker/ocr/pyproject.toml",
-          "jsonpath": "project.version"
-        },
-        {
-          "type": "toml",
-          "path": "worker/ocr/uv.lock",
-          "jsonpath": "$.package[?(@.name.value=='muffin-worker-ocr')].version"
+          "path": "worker/maboulangerie/uv.lock",
+          "jsonpath": "$.package[?(@.name.value=='muffin-worker-maboulangerie')].version"
         },
         {
           "type": "toml",
@@ -62,26 +52,6 @@
           "type": "toml",
           "path": "worker/tabular/uv.lock",
           "jsonpath": "$.package[?(@.name.value=='muffin-worker-tabular')].version"
-        },
-        {
-          "type": "toml",
-          "path": "worker/table/pyproject.toml",
-          "jsonpath": "project.version"
-        },
-        {
-          "type": "toml",
-          "path": "worker/table/uv.lock",
-          "jsonpath": "$.package[?(@.name.value=='muffin-worker-ocr-table')].version"
-        },
-        {
-          "type": "toml",
-          "path": "worker/vision/pyproject.toml",
-          "jsonpath": "project.version"
-        },
-        {
-          "type": "toml",
-          "path": "worker/vision/uv.lock",
-          "jsonpath": "$.package[?(@.name.value=='muffin-worker-ocr-vision')].version"
         },
         {
           "type": "toml",

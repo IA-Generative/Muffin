@@ -6,11 +6,12 @@ from datetime import UTC, datetime
 from celery import chord
 from celery.canvas import Signature
 from loguru import logger
+from pydantic import BaseModel
 
 from app.backend_client import backend_client
 from app.celery_app import celery_app
 from app.config import settings
-from app.owui_client import OwuiClient, OwuiKnowledge
+from app.owui_client import OwuiAccessGrant, OwuiClient, OwuiGroup, OwuiKnowledge
 from app.owui_vectors import OwuiVectors
 
 # A synchronisation is many small tasks (#453), so that a collection that fails or is slow never holds back the
@@ -51,23 +52,41 @@ def unit_task(name: str) -> Callable:
 
 @unit_task("app.tasks.sync_group")
 def sync_group(group_id: str) -> dict:
-    """Makes Muffin's copy of one Open WebUI group what Open WebUI has (#453): its name and its members.
+    """Makes Muffin's copy of one Open WebUI group what Open WebUI has (#453): its name, owner, parent and members.
 
     Muffin has no table of users - a person is their Keycloak subject - so there is no task per user: the members
     are tied to their subject here, from what they signed in with. A member who signed in some other way (a local
-    account) has none, and is left out - a share to the group could not reach them anyway."""
+    account) has none: they are invited by their email, and join the group when they sign in through Keycloak."""
     owui = OwuiClient()
     group = owui.group(group_id)
     members = list(owui.group_members(group_id))
     subjects = sorted({member.keycloak_sub for member in members if member.keycloak_sub})
-    unresolved = [member.email for member in members if not member.keycloak_sub]
-    if unresolved:
-        logger.warning(
-            "Group {}: {} member(s) without a Keycloak subject, left out: {}", group.name, len(unresolved), unresolved
-        )
-    result = backend_client.sync_group("owui", group.id, group.name, group.description or "", subjects)
-    logger.info("Group {} synchronised: {}", group.name, result)
+    unresolved = [member for member in members if not member.keycloak_sub]
+    emails = sorted({member.email for member in unresolved if member.email})
+    result = backend_client.sync_group(
+        "owui",
+        group.id,
+        group.name,
+        group.description or "",
+        subjects,
+        owner_id=_owner_subject(owui, group),
+        parent_external_id=group.parent_group_id,
+        pending_emails=emails,
+        external_data={**group.model_dump(mode="json"), "member_ids_without_subject": [m.id for m in unresolved]},
+    )
+    logger.info("Group {} synchronised: {} ({} invited by email)", group.name, result, len(emails))
     return {**result, "members_without_subject": len(unresolved)}
+
+
+def _owner_subject(owui: OwuiClient, group: OwuiGroup) -> str | None:
+    """The Keycloak subject of the person who owns the group in Open WebUI, if there is one and they have it."""
+    if not group.user_id:
+        return None
+    try:
+        return owui.user(group.user_id).keycloak_sub
+    except Exception:
+        logger.warning("Group {}: its owner {} cannot be read in Open WebUI", group.name, group.user_id)
+        return None
 
 
 # What a model's vectors are long, learnt once per model by embedding a word: it only changes with the model.
@@ -111,6 +130,24 @@ def _vector_problems(knowledge: OwuiKnowledge, expected_model: str) -> list[str]
 _UNKNOWN_OWNER = "owui:{user_id}"
 
 
+def external_data(model: BaseModel, drop: tuple[str, ...] = ()) -> dict:
+    """What Open WebUI has of an object, whole, to keep in Muffin next to what Muffin uses of it. `drop` leaves out
+    what Muffin holds elsewhere and would only repeat (the files of a knowledge base are documents of their own)."""
+    return {key: value for key, value in model.model_dump(mode="json").items() if key not in drop}
+
+
+def from_epoch(value: int | float | None) -> str | None:
+    """The date Open WebUI gives, as an ISO time. It writes seconds, and nanoseconds in some of its tables: a number
+    too big to be seconds is taken for the smaller unit it would be."""
+    if value is None:
+        return None
+    for unit in (1, 1e3, 1e6, 1e9):
+        seconds = value / unit
+        if seconds < 1e11:  # year 5138 in seconds
+            return datetime.fromtimestamp(seconds, UTC).isoformat()
+    return None
+
+
 @unit_task("app.tasks.sync_knowledge")
 def sync_knowledge(knowledge_id: str) -> dict:
     """Makes Muffin's copy of one Open WebUI knowledge base what Open WebUI has (#453): its name, its owner and
@@ -131,22 +168,27 @@ def sync_knowledge(knowledge_id: str) -> dict:
     reading: set[tuple[str, str]] = set()
     writing: set[tuple[str, str]] = set()
     public = False
-    ignored = 0
+    not_copied: list[OwuiAccessGrant] = []
     for grant in knowledge.access_grants:
         if grant.principal_id == "*":
             if grant.permission == "read":
                 public = True
             else:
-                ignored += 1
+                not_copied.append(grant)
         else:
             (reading if grant.permission == "read" else writing).add((grant.principal_type, grant.principal_id))
-    ignored += len(writing - reading)
+    not_copied += [
+        OwuiAccessGrant(principal_type=kind, principal_id=principal, permission="write")
+        for kind, principal in sorted(writing - reading)
+    ]
+    ignored = len(not_copied)
     if ignored:
         logger.info(
             "Knowledge base {}: {} write grant(s) without read, or for everyone, not copied", knowledge.name, ignored
         )
 
     user_shares: list[dict] = []
+    pending_shares: list[dict] = []
     group_ids: list[str] = []
     write_group_ids: list[str] = []
     without_subject = 0
@@ -159,8 +201,9 @@ def sync_knowledge(knowledge_id: str) -> dict:
             continue
         user = owui.user(principal_id)
         if user.keycloak_sub is None:
+            # Not left out: invited by email, and let in when they sign in with Keycloak.
             without_subject += 1
-            logger.warning("Knowledge base {}: reader {} has no Keycloak subject, left out", knowledge.name, user.email)
+            pending_shares.append({"email": user.email, "permission": "write" if can_write else "read"})
         else:
             user_shares.append(
                 {"subject_id": user.keycloak_sub, "email": user.email, "permission": "write" if can_write else "read"}
@@ -181,9 +224,17 @@ def sync_knowledge(knowledge_id: str) -> dict:
             "embedding_model": embedding_model,
             "public": public,
             "user_shares": user_shares,
+            "pending_shares": pending_shares,
             "group_external_ids": group_ids,
             "write_group_external_ids": write_group_ids,
             "vector_problems": problems,
+            "external_data": {
+                **external_data(knowledge, drop=("files",)),
+                # What the copy does not carry, to find it again: nothing of the access is lost without a trace.
+                "grants_not_copied": [grant.model_dump() for grant in not_copied],
+            },
+            "external_created_at": from_epoch(knowledge.created_at),
+            "external_updated_at": from_epoch(knowledge.updated_at),
         },
     )
     if result["unknown_groups"]:
@@ -251,6 +302,10 @@ def sync_knowledge_file(knowledge_id: str, file_id: str) -> dict:
                 }
                 for index, chunk in enumerate(chunks)
             ],
+            # Not `data`: it is the text Open WebUI extracted, which is the page above.
+            "external_data": external_data(file, drop=("data",)),
+            "external_created_at": from_epoch(file.created_at),
+            "external_updated_at": from_epoch(file.updated_at),
         },
     )
     logger.info("File {} synchronised: {}", file.filename, result)

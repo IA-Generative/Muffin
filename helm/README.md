@@ -1,6 +1,6 @@
 # muffin
 
-![Version: 0.46.0](https://img.shields.io/badge/Version-0.46.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.48.0](https://img.shields.io/badge/AppVersion-0.48.0-informational?style=flat-square)
+![Version: 0.47.0-rc](https://img.shields.io/badge/Version-0.47.0--rc-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 0.49.0-rc](https://img.shields.io/badge/AppVersion-0.49.0--rc-informational?style=flat-square)
 
 A Helm chart to deploy Muffin.
 
@@ -1214,941 +1214,239 @@ Kubernetes: `>=1.25.0-0`
 | index_rebuild.strategy.rollingUpdate.maxUnavailable | int | `1` | The maximum number of pods that can be unavailable during the update process. |
 | index_rebuild.strategy.type | string | `"RollingUpdate"` | Strategy type used to replace old Pods by new ones, can be `Recreate` or `RollingUpdate`. Only applied when `deploymentType` is "Deployment". |
 
-### Ocr
+### Maboulangerie
 
 #### General
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.affinity | object | `{}` | Affinity used for app pod. |
-| ocr.args | list | `[]` | Ocr container command args. |
-| ocr.automountServiceAccountToken | bool | `false` | Mount the ServiceAccount token into the app pods. Defaults to false so a compromised container holds no API credentials; the API server does not need the token unless the app actually talks to the Kubernetes API. Applied at pod level so it holds even when `serviceAccount.name` points at an SA that automounts. |
-| ocr.command | list | `[]` | Ocr container command. |
-| ocr.containerPort | string | `nil` | Ocr container port number. Set to `null`/`0` (and disable `service`/probes) for components that don't listen on any port (e.g. a queue consumer). |
-| ocr.containerPortName | string | `"http"` | Ocr container port name. |
-| ocr.deploymentType | string | `"Deployment"` | Workload kind to deploy the app as. One of "Deployment", "StatefulSet" or "DaemonSet" (validated at render time - an unknown value fails instead of producing a release with no workload). Use the top-level `jobs` / `cronjobs` maps for one-off or scheduled workloads. Some values only apply to certain kinds: `replicaCount`/`autoscaling` and `strategy` are Deployment-only (`autoscaling` also works on a StatefulSet), `volumeClaims`/`extraVolumeClaims` are StatefulSet-only, and `updateStrategy` covers StatefulSet and DaemonSet. |
-| ocr.dnsConfig | object | `{}` | Pod DNS configuration, merged with `dnsPolicy` by the kubelet. |
-| ocr.dnsPolicy | string | `""` (`ClusterFirstWithHostNet` when `hostNetwork` is true) | Pod DNS policy. Left empty, it defaults to `ClusterFirstWithHostNet` when `hostNetwork` is true (otherwise a hostNetwork pod silently stops resolving cluster DNS) and to the Kubernetes default `ClusterFirst` when it isn't. |
-| ocr.enableServiceLinks | bool | `false` | Inject the legacy `{SVC}_SERVICE_HOST`/`_PORT` environment variables for every Service in the namespace. Defaults to false: the variables are rarely used, leak the namespace's topology into every container, and can collide with the app's own configuration. Set to true only for an app that genuinely reads them. |
-| ocr.env | object | `{}` | Map or array of environment variables to inject into the app container (`valueFrom` supported). |
-| ocr.envCm | object | `{}` | Map of environment variables to inject into a configmap loaded by the app container (`valueFrom` not supported). |
-| ocr.envFrom | list | `[]` | Ocr container env variables loaded from configmap or secret reference. List or map (merged with `global.envFrom` above, global entries first); see `global.envFrom` for both forms. |
-| ocr.envSecret | object | `{}` | Map of environment variables to inject into a secret loaded by the app container (`valueFrom` not supported). Values placed here are stored in plain text in the values file AND in the Helm release secret, so use it for non-sensitive-but-secret-shaped config only. For real credentials prefer referencing a Secret you manage elsewhere via `envFrom`, or have an operator materialise it (see the `VaultStaticSecret` example under `extraObjects`). |
-| ocr.extraContainers | list | `[]` | Extra containers to add to the app pod as sidecars. |
-| ocr.extraPorts | list | `[]` | Ocr extra container ports. |
-| ocr.extraVolumeClaims | list | `[]` | Additional volumeClaims to add, concatenated with `volumeClaims` above at render time. |
-| ocr.extraVolumeMounts | list | `[]` | Additional volumeMounts to add, concatenated with `volumeMounts` above at render time. |
-| ocr.extraVolumes | list | `[]` | Additional volumes to add, concatenated with `volumes` above at render time (e.g. to mount a cert or config from a values override without repeating the chart's own volumes). |
-| ocr.hostAliases | list | `[]` | Host aliases that will be injected at pod-level into /etc/hosts. |
-| ocr.hostNetwork | bool | `false` | Share the host network namespace. Container ports then bind directly on the node, so they must not collide with anything else running there. |
-| ocr.hostPID | bool | `false` | Share the host PID namespace (lets the container see and signal host processes). |
-| ocr.imagePullSecrets | list | `[]` | Image credentials configuration. |
-| ocr.initContainers | list | `[]` | Init containers to add to the app pod. |
-| ocr.nodeSelector | object | `{}` | Default node selector for app. |
-| ocr.podAnnotations | object | `{}` | Annotations for the app deployed pods. |
-| ocr.podLabels | object | `{}` | Labels for the app deployed pods. |
-| ocr.podSecurityContext | object | `{"fsGroup":1000,"fsGroupChangePolicy":"OnRootMismatch","runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod-level security context. Defaults to a hardened baseline that satisfies the `restricted` Pod Security Standard. Rendered via `toYaml`, so any `PodSecurityContext` field is accepted. Adjust the UID/GID to whatever your image actually ships with - `runAsNonRoot` makes the kubelet refuse to start a container that would run as root, which is the intended failure mode rather than something to switch off. Set to `null` to omit the block entirely. |
-| ocr.priorityClassName | string | `""` | PriorityClass to schedule the pods with (e.g. `system-node-critical` for a node agent that must not be evicted under pressure). |
-| ocr.replicaCount | int | `1` | The number of application controller pods to run. Ignored when `deploymentType` is "DaemonSet" (one pod per node) or when `autoscaling.enabled` is true. |
-| ocr.revisionHistoryLimit | int | `10` | Revision history limit for the app. |
-| ocr.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"privileged":false,"readOnlyRootFilesystem":true,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000}` | Container-level security context. Defaults to a hardened baseline that satisfies the `restricted` Pod Security Standard: no privilege escalation, no capabilities, immutable root filesystem. Rendered via `toYaml`, so any `SecurityContext` field is accepted. Note `readOnlyRootFilesystem` requires the app to write only to mounted volumes - the default `volumes`/`volumeMounts` below provide an `emptyDir` on /tmp for that reason. Set to `null` to omit the block entirely. |
-| ocr.terminationGracePeriodSeconds | int | `null` (Kubernetes default of 30) | Grace period, in seconds, given to the pod to shut down cleanly before it is killed. |
-| ocr.tolerations | list | `[]` | Default tolerations for app. |
-| ocr.topologySpreadConstraints | list | `[]` | Topology spread constraints used to spread the pods across failure domains. |
-| ocr.updateStrategy | object | `{}` | Update strategy applied when `deploymentType` is "StatefulSet" or "DaemonSet" (ignored for a Deployment, which uses `strategy` above). Rendered verbatim via `toYaml`, so it takes the native `StatefulSetUpdateStrategy`/`DaemonSetUpdateStrategy` shape of the selected kind; left empty, Kubernetes applies its own default (`RollingUpdate` for both). |
-| ocr.volumeClaims | list | `[]` | List of volumeClaims to add, rendered as the StatefulSet's `volumeClaimTemplates`. Requires `deploymentType: "StatefulSet"` - setting it on a Deployment or DaemonSet fails at render time rather than being silently dropped (use `volumes`/`extraVolumes` there instead). |
-| ocr.volumeMounts | list | `[{"mountPath":"/tmp","name":"tmp"}]` | List of mounts to add (normally used with `volumes` or `volumeClaims`). Prefer this for mounts the chart itself always needs; use `extraVolumeMounts` below for anything you add on top, so overriding one doesn't require repeating the other. Defaults to the `/tmp` mount backing the hardened `readOnlyRootFilesystem` default (see `volumes` above). |
-| ocr.volumes | list | `[{"emptyDir":{},"name":"tmp"}]` | List of volumes to add. Prefer this for volumes the chart itself always needs (e.g. security-hardening `emptyDir`s); use `extraVolumes` below for anything you add on top, so overriding one doesn't require repeating the other. Defaults to a `/tmp` `emptyDir`, which is what makes the default `securityContext.readOnlyRootFilesystem: true` usable - drop it only if you also relax that. Helm replaces lists wholesale rather than merging them, so overriding this key means restating the entries you want to keep. |
+| maboulangerie.affinity | object | `{}` | Affinity used for app pod. |
+| maboulangerie.args | list | `[]` | Maboulangerie container command args. |
+| maboulangerie.automountServiceAccountToken | bool | `false` | Mount the ServiceAccount token into the app pods. Defaults to false so a compromised container holds no API credentials; the API server does not need the token unless the app actually talks to the Kubernetes API. Applied at pod level so it holds even when `serviceAccount.name` points at an SA that automounts. |
+| maboulangerie.command | list | `[]` | Maboulangerie container command. |
+| maboulangerie.containerPort | string | `nil` | Maboulangerie container port number. Set to `null`/`0` (and disable `service`/probes) for components that don't listen on any port (e.g. a queue consumer). |
+| maboulangerie.containerPortName | string | `"http"` | Maboulangerie container port name. |
+| maboulangerie.deploymentType | string | `"Deployment"` | Workload kind to deploy the app as. One of "Deployment", "StatefulSet" or "DaemonSet" (validated at render time - an unknown value fails instead of producing a release with no workload). Use the top-level `jobs` / `cronjobs` maps for one-off or scheduled workloads. Some values only apply to certain kinds: `replicaCount`/`autoscaling` and `strategy` are Deployment-only (`autoscaling` also works on a StatefulSet), `volumeClaims`/`extraVolumeClaims` are StatefulSet-only, and `updateStrategy` covers StatefulSet and DaemonSet. |
+| maboulangerie.dnsConfig | object | `{}` | Pod DNS configuration, merged with `dnsPolicy` by the kubelet. |
+| maboulangerie.dnsPolicy | string | `""` (`ClusterFirstWithHostNet` when `hostNetwork` is true) | Pod DNS policy. Left empty, it defaults to `ClusterFirstWithHostNet` when `hostNetwork` is true (otherwise a hostNetwork pod silently stops resolving cluster DNS) and to the Kubernetes default `ClusterFirst` when it isn't. |
+| maboulangerie.enableServiceLinks | bool | `false` | Inject the legacy `{SVC}_SERVICE_HOST`/`_PORT` environment variables for every Service in the namespace. Defaults to false: the variables are rarely used, leak the namespace's topology into every container, and can collide with the app's own configuration. Set to true only for an app that genuinely reads them. |
+| maboulangerie.env | object | `{}` | Map or array of environment variables to inject into the app container (`valueFrom` supported). |
+| maboulangerie.envCm | object | `{}` | Map of environment variables to inject into a configmap loaded by the app container (`valueFrom` not supported). |
+| maboulangerie.envFrom | list | `[]` | Maboulangerie container env variables loaded from configmap or secret reference. List or map (merged with `global.envFrom` above, global entries first); see `global.envFrom` for both forms. |
+| maboulangerie.envSecret | object | `{}` | Map of environment variables to inject into a secret loaded by the app container (`valueFrom` not supported). Values placed here are stored in plain text in the values file AND in the Helm release secret, so use it for non-sensitive-but-secret-shaped config only. For real credentials prefer referencing a Secret you manage elsewhere via `envFrom`, or have an operator materialise it (see the `VaultStaticSecret` example under `extraObjects`). |
+| maboulangerie.extraContainers | list | `[]` | Extra containers to add to the app pod as sidecars. |
+| maboulangerie.extraPorts | list | `[]` | Maboulangerie extra container ports. |
+| maboulangerie.extraVolumeClaims | list | `[]` | Additional volumeClaims to add, concatenated with `volumeClaims` above at render time. |
+| maboulangerie.extraVolumeMounts | list | `[]` | Additional volumeMounts to add, concatenated with `volumeMounts` above at render time. |
+| maboulangerie.extraVolumes | list | `[]` | Additional volumes to add, concatenated with `volumes` above at render time (e.g. to mount a cert or config from a values override without repeating the chart's own volumes). |
+| maboulangerie.hostAliases | list | `[]` | Host aliases that will be injected at pod-level into /etc/hosts. |
+| maboulangerie.hostNetwork | bool | `false` | Share the host network namespace. Container ports then bind directly on the node, so they must not collide with anything else running there. |
+| maboulangerie.hostPID | bool | `false` | Share the host PID namespace (lets the container see and signal host processes). |
+| maboulangerie.imagePullSecrets | list | `[]` | Image credentials configuration. |
+| maboulangerie.initContainers | list | `[]` | Init containers to add to the app pod. |
+| maboulangerie.nodeSelector | object | `{}` | Default node selector for app. |
+| maboulangerie.podAnnotations | object | `{}` | Annotations for the app deployed pods. |
+| maboulangerie.podLabels | object | `{}` | Labels for the app deployed pods. |
+| maboulangerie.podSecurityContext | object | `{"fsGroup":1000,"fsGroupChangePolicy":"OnRootMismatch","runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod-level security context. Defaults to a hardened baseline that satisfies the `restricted` Pod Security Standard. Rendered via `toYaml`, so any `PodSecurityContext` field is accepted. Adjust the UID/GID to whatever your image actually ships with - `runAsNonRoot` makes the kubelet refuse to start a container that would run as root, which is the intended failure mode rather than something to switch off. Set to `null` to omit the block entirely. |
+| maboulangerie.priorityClassName | string | `""` | PriorityClass to schedule the pods with (e.g. `system-node-critical` for a node agent that must not be evicted under pressure). |
+| maboulangerie.replicaCount | int | `1` | The number of application controller pods to run. Ignored when `deploymentType` is "DaemonSet" (one pod per node) or when `autoscaling.enabled` is true. |
+| maboulangerie.revisionHistoryLimit | int | `10` | Revision history limit for the app. |
+| maboulangerie.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"privileged":false,"readOnlyRootFilesystem":true,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000}` | Container-level security context. Defaults to a hardened baseline that satisfies the `restricted` Pod Security Standard: no privilege escalation, no capabilities, immutable root filesystem. Rendered via `toYaml`, so any `SecurityContext` field is accepted. Note `readOnlyRootFilesystem` requires the app to write only to mounted volumes - the default `volumes`/`volumeMounts` below provide an `emptyDir` on /tmp for that reason. Set to `null` to omit the block entirely. |
+| maboulangerie.terminationGracePeriodSeconds | int | `null` (Kubernetes default of 30) | Grace period, in seconds, given to the pod to shut down cleanly before it is killed. |
+| maboulangerie.tolerations | list | `[]` | Default tolerations for app. |
+| maboulangerie.topologySpreadConstraints | list | `[]` | Topology spread constraints used to spread the pods across failure domains. |
+| maboulangerie.updateStrategy | object | `{}` | Update strategy applied when `deploymentType` is "StatefulSet" or "DaemonSet" (ignored for a Deployment, which uses `strategy` above). Rendered verbatim via `toYaml`, so it takes the native `StatefulSetUpdateStrategy`/`DaemonSetUpdateStrategy` shape of the selected kind; left empty, Kubernetes applies its own default (`RollingUpdate` for both). |
+| maboulangerie.volumeClaims | list | `[]` | List of volumeClaims to add, rendered as the StatefulSet's `volumeClaimTemplates`. Requires `deploymentType: "StatefulSet"` - setting it on a Deployment or DaemonSet fails at render time rather than being silently dropped (use `volumes`/`extraVolumes` there instead). |
+| maboulangerie.volumeMounts | list | `[{"mountPath":"/tmp","name":"tmp"}]` | List of mounts to add (normally used with `volumes` or `volumeClaims`). Prefer this for mounts the chart itself always needs; use `extraVolumeMounts` below for anything you add on top, so overriding one doesn't require repeating the other. Defaults to the `/tmp` mount backing the hardened `readOnlyRootFilesystem` default (see `volumes` above). |
+| maboulangerie.volumes | list | `[{"emptyDir":{},"name":"tmp"}]` | List of volumes to add. Prefer this for volumes the chart itself always needs (e.g. security-hardening `emptyDir`s); use `extraVolumes` below for anything you add on top, so overriding one doesn't require repeating the other. Defaults to a `/tmp` `emptyDir`, which is what makes the default `securityContext.readOnlyRootFilesystem: true` usable - drop it only if you also relax that. Helm replaces lists wholesale rather than merging them, so overriding this key means restating the entries you want to keep. |
 
 #### Autoscaling
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.autoscaling.enabled | bool | `false` | Enable Horizontal Pod Autoscaler for the app. |
-| ocr.autoscaling.maxReplicas | int | `3` | Maximum number of replicas for the app. |
-| ocr.autoscaling.minReplicas | int | `1` | Minimum number of replicas for the app. |
-| ocr.autoscaling.targetCPUUtilizationPercentage | int | `80` | Average CPU utilization percentage for the app. |
-| ocr.autoscaling.targetMemoryUtilizationPercentage | int | `80` | Average memory utilization percentage for the app. |
+| maboulangerie.autoscaling.enabled | bool | `false` | Enable Horizontal Pod Autoscaler for the app. |
+| maboulangerie.autoscaling.maxReplicas | int | `3` | Maximum number of replicas for the app. |
+| maboulangerie.autoscaling.minReplicas | int | `1` | Minimum number of replicas for the app. |
+| maboulangerie.autoscaling.targetCPUUtilizationPercentage | int | `80` | Average CPU utilization percentage for the app. |
+| maboulangerie.autoscaling.targetMemoryUtilizationPercentage | int | `80` | Average memory utilization percentage for the app. |
 
 #### GrpcRoute
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.grpcRoute.annotations | object | `{}` | Additional GRPCRoute annotations. |
-| ocr.grpcRoute.enabled | bool | `false` | Enable a GRPCRoute resource for this service. |
-| ocr.grpcRoute.hostnames | list | `[]` | Hostnames for the GRPCRoute to match. |
-| ocr.grpcRoute.labels | object | `{}` | Additional GRPCRoute labels. |
-| ocr.grpcRoute.parentRefs | list | `[]` | Parent references (Gateways) to attach the GRPCRoute to. |
-| ocr.grpcRoute.rules | list | `[]` | Routing rules for the GRPCRoute. |
+| maboulangerie.grpcRoute.annotations | object | `{}` | Additional GRPCRoute annotations. |
+| maboulangerie.grpcRoute.enabled | bool | `false` | Enable a GRPCRoute resource for this service. |
+| maboulangerie.grpcRoute.hostnames | list | `[]` | Hostnames for the GRPCRoute to match. |
+| maboulangerie.grpcRoute.labels | object | `{}` | Additional GRPCRoute labels. |
+| maboulangerie.grpcRoute.parentRefs | list | `[]` | Parent references (Gateways) to attach the GRPCRoute to. |
+| maboulangerie.grpcRoute.rules | list | `[]` | Routing rules for the GRPCRoute. |
 
 #### HttpRoute
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.httpRoute.annotations | object | `{}` | Additional HTTPRoute annotations. |
-| ocr.httpRoute.enabled | bool | `false` | Enable an HTTPRoute resource for this service. |
-| ocr.httpRoute.hostnames | list | `[]` | Hostnames for the HTTPRoute to match. |
-| ocr.httpRoute.labels | object | `{}` | Additional HTTPRoute labels. |
-| ocr.httpRoute.parentRefs | list | `[]` | Parent references (Gateways) to attach the HTTPRoute to. |
-| ocr.httpRoute.rules | list | `[]` | Routing rules for the HTTPRoute. |
+| maboulangerie.httpRoute.annotations | object | `{}` | Additional HTTPRoute annotations. |
+| maboulangerie.httpRoute.enabled | bool | `false` | Enable an HTTPRoute resource for this service. |
+| maboulangerie.httpRoute.hostnames | list | `[]` | Hostnames for the HTTPRoute to match. |
+| maboulangerie.httpRoute.labels | object | `{}` | Additional HTTPRoute labels. |
+| maboulangerie.httpRoute.parentRefs | list | `[]` | Parent references (Gateways) to attach the HTTPRoute to. |
+| maboulangerie.httpRoute.rules | list | `[]` | Routing rules for the HTTPRoute. |
 
 #### Image
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.image.digest | string | `""` | Image digest (`sha256:...`). When set it takes precedence over `tag`, pinning the exact image content so the same release can never resolve to a different build - preferred over a mutable tag for anything you deploy to production. |
-| ocr.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy for the app. |
-| ocr.image.registry | string | `"ghcr.io"` | Registry to use for the app. |
-| ocr.image.repository | string | `"ia-generative/muffin/worker-ocr"` | Repository to use for the app. |
-| ocr.image.tag | string | `""` | Tag to use for the app. Overrides the image tag whose default is the chart appVersion. |
+| maboulangerie.image.digest | string | `""` | Image digest (`sha256:...`). When set it takes precedence over `tag`, pinning the exact image content so the same release can never resolve to a different build - preferred over a mutable tag for anything you deploy to production. |
+| maboulangerie.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy for the app. |
+| maboulangerie.image.registry | string | `"ghcr.io"` | Registry to use for the app. |
+| maboulangerie.image.repository | string | `"ia-generative/muffin/worker-maboulangerie"` | Repository to use for the app. |
+| maboulangerie.image.tag | string | `""` | Tag to use for the app. Overrides the image tag whose default is the chart appVersion. |
 
 #### Ingress
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.ingress.annotations | object | `{}` | Additional ingress annotations. |
-| ocr.ingress.className | string | `""` | Defines which ingress controller will implement the resource. |
-| ocr.ingress.enabled | bool | `false` | Whether or not ingress should be enabled. |
-| ocr.ingress.hosts[0].name | string | `"domain.local"` | Name of the host record. |
-| ocr.ingress.hosts[0].paths | list | `[{"backend":{"portNumber":null,"serviceName":""},"path":"/","pathType":"Prefix"}]` | Paths of the host record to manage routing (avoids repeating the same host for multiple paths/backends). |
-| ocr.ingress.hosts[0].paths[0].backend.portNumber | string | `nil` | Port used by the backend service linked to the path (leave null to use the app service port). |
-| ocr.ingress.hosts[0].paths[0].backend.serviceName | string | `""` | Name of the backend service linked to the path (leave empty to use the app service). |
-| ocr.ingress.hosts[0].paths[0].path | string | `"/"` | Path of the host record to manage routing. |
-| ocr.ingress.hosts[0].paths[0].pathType | string | `"Prefix"` | Path type of the host record. |
-| ocr.ingress.labels | object | `{}` | Additional ingress labels. |
-| ocr.ingress.tls | list | `[]` | Enable TLS configuration. |
+| maboulangerie.ingress.annotations | object | `{}` | Additional ingress annotations. |
+| maboulangerie.ingress.className | string | `""` | Defines which ingress controller will implement the resource. |
+| maboulangerie.ingress.enabled | bool | `false` | Whether or not ingress should be enabled. |
+| maboulangerie.ingress.hosts[0].name | string | `"domain.local"` | Name of the host record. |
+| maboulangerie.ingress.hosts[0].paths | list | `[{"backend":{"portNumber":null,"serviceName":""},"path":"/","pathType":"Prefix"}]` | Paths of the host record to manage routing (avoids repeating the same host for multiple paths/backends). |
+| maboulangerie.ingress.hosts[0].paths[0].backend.portNumber | string | `nil` | Port used by the backend service linked to the path (leave null to use the app service port). |
+| maboulangerie.ingress.hosts[0].paths[0].backend.serviceName | string | `""` | Name of the backend service linked to the path (leave empty to use the app service). |
+| maboulangerie.ingress.hosts[0].paths[0].path | string | `"/"` | Path of the host record to manage routing. |
+| maboulangerie.ingress.hosts[0].paths[0].pathType | string | `"Prefix"` | Path type of the host record. |
+| maboulangerie.ingress.labels | object | `{}` | Additional ingress labels. |
+| maboulangerie.ingress.tls | list | `[]` | Enable TLS configuration. |
 
 #### KedaAutoscaler
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.kedaAutoscaler.cooldownPeriod | string | `nil` | Seconds without work before the last replica is stopped (KEDA's own default, 300, when null). |
-| ocr.kedaAutoscaler.enabled | bool | `false` | Scale the app with KEDA on the length of the Redis lists (Celery queues) it reads, instead of the HPA (`autoscaling`, to leave disabled). Needs KEDA in the cluster: renders a ScaledObject and a TriggerAuthentication. |
-| ocr.kedaAutoscaler.listLength | int | `5` | Messages waiting per replica before KEDA adds one. |
-| ocr.kedaAutoscaler.maxReplicaCount | int | `3` | Maximum number of replicas. |
-| ocr.kedaAutoscaler.minReplicaCount | int | `0` | Minimum number of replicas (0 lets the app rest when its queues are empty). |
-| ocr.kedaAutoscaler.pollingInterval | int | `30` | Seconds between two checks of the lists. |
-| ocr.kedaAutoscaler.queues | list | `[]` | Redis lists to watch, KEDA scaling on the busiest. A Celery queue is a list of the same name, and the messages of a lower priority are in a list of their own (`<queue>\x06\x16<priority>`). |
-| ocr.kedaAutoscaler.redis.address | string | `""` | Address of the Redis KEDA polls, `host:port`. Empty: the Service of the redis sub-chart, in the release's namespace. |
-| ocr.kedaAutoscaler.redis.secretKey | string | `"REDIS_PASSWORD"` | Key of that password in the secret. |
-| ocr.kedaAutoscaler.redis.secretRef | string | `"muffin-redis"` | Secret that holds the Redis password, for the TriggerAuthentication (KEDA is not Sentinel-aware and needs it itself). |
+| maboulangerie.kedaAutoscaler.cooldownPeriod | string | `nil` | Seconds without work before the last replica is stopped (KEDA's own default, 300, when null). |
+| maboulangerie.kedaAutoscaler.enabled | bool | `false` | Scale the app with KEDA on the length of the Redis lists (Celery queues) it reads, instead of the HPA (`autoscaling`, to leave disabled). Needs KEDA in the cluster: renders a ScaledObject and a TriggerAuthentication. |
+| maboulangerie.kedaAutoscaler.listLength | int | `5` | Messages waiting per replica before KEDA adds one. |
+| maboulangerie.kedaAutoscaler.maxReplicaCount | int | `3` | Maximum number of replicas. |
+| maboulangerie.kedaAutoscaler.minReplicaCount | int | `0` | Minimum number of replicas (0 lets the app rest when its queues are empty). |
+| maboulangerie.kedaAutoscaler.pollingInterval | int | `30` | Seconds between two checks of the lists. |
+| maboulangerie.kedaAutoscaler.queues | list | `[]` | Redis lists to watch, KEDA scaling on the busiest. A Celery queue is a list of the same name, and the messages of a lower priority are in a list of their own (`<queue>\x06\x16<priority>`). |
+| maboulangerie.kedaAutoscaler.redis.address | string | `""` | Address of the Redis KEDA polls, `host:port`. Empty: the Service of the redis sub-chart, in the release's namespace. |
+| maboulangerie.kedaAutoscaler.redis.secretKey | string | `"REDIS_PASSWORD"` | Key of that password in the secret. |
+| maboulangerie.kedaAutoscaler.redis.secretRef | string | `"muffin-redis"` | Secret that holds the Redis password, for the TriggerAuthentication (KEDA is not Sentinel-aware and needs it itself). |
 
 #### Metrics
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.metrics.enabled | bool | `false` | Deploy metrics service. |
-| ocr.metrics.service.annotations | object | `{}` | Metrics service annotations. |
-| ocr.metrics.service.labels | object | `{}` | Metrics service labels. |
-| ocr.metrics.service.port | int | `9000` | Metrics service port. |
-| ocr.metrics.service.portName | string | `"metrics"` | Metrics service port name. |
-| ocr.metrics.service.targetPort | int | `9000` | Metrics service target port. |
-| ocr.metrics.service.type | string | `"ClusterIP"` | Type of metrics service to create. |
-| ocr.metrics.serviceMonitor.annotations | object | `{}` | Prometheus ServiceMonitor annotations. |
-| ocr.metrics.serviceMonitor.enabled | bool | `false` | Enable a prometheus ServiceMonitor. |
-| ocr.metrics.serviceMonitor.endpoints[0].basicAuth.password | string | `""` | The secret in the service monitor namespace that contains the password for authentication. |
-| ocr.metrics.serviceMonitor.endpoints[0].basicAuth.username | string | `""` | The secret in the service monitor namespace that contains the username for authentication. |
-| ocr.metrics.serviceMonitor.endpoints[0].bearerTokenSecret.key | string | `""` | Secret key to mount to read bearer token for scraping targets. The secret needs to be in the same namespace as the service monitor and accessible by the Prometheus Operator. |
-| ocr.metrics.serviceMonitor.endpoints[0].bearerTokenSecret.name | string | `""` | Secret name to mount to read bearer token for scraping targets. The secret needs to be in the same namespace as the service monitor and accessible by the Prometheus Operator. |
-| ocr.metrics.serviceMonitor.endpoints[0].honorLabels | bool | `false` | When true, honorLabels preserves the metric’s labels when they collide with the target’s labels. |
-| ocr.metrics.serviceMonitor.endpoints[0].interval | string | `"30s"` | Prometheus ServiceMonitor interval. |
-| ocr.metrics.serviceMonitor.endpoints[0].metricRelabelings | list | `[]` | Prometheus MetricRelabelConfigs to apply to samples before ingestion. |
-| ocr.metrics.serviceMonitor.endpoints[0].path | string | `"/metrics"` | Path used by the Prometheus ServiceMonitor to scrape metrics. |
-| ocr.metrics.serviceMonitor.endpoints[0].relabelings | list | `[]` | Prometheus RelabelConfigs to apply to samples before scraping. |
-| ocr.metrics.serviceMonitor.endpoints[0].scheme | string | `""` | Prometheus ServiceMonitor scheme. |
-| ocr.metrics.serviceMonitor.endpoints[0].scrapeTimeout | string | `"10s"` | Prometheus ServiceMonitor scrapeTimeout. If empty, Prometheus uses the global scrape timeout unless it is less than the target's scrape interval value in which the latter is used. |
-| ocr.metrics.serviceMonitor.endpoints[0].selector | object | `{}` | Prometheus ServiceMonitor selector. |
-| ocr.metrics.serviceMonitor.endpoints[0].tlsConfig | object | `{}` | Prometheus ServiceMonitor tlsConfig. |
-| ocr.metrics.serviceMonitor.labels | object | `{}` | Prometheus ServiceMonitor labels. |
+| maboulangerie.metrics.enabled | bool | `false` | Deploy metrics service. |
+| maboulangerie.metrics.service.annotations | object | `{}` | Metrics service annotations. |
+| maboulangerie.metrics.service.labels | object | `{}` | Metrics service labels. |
+| maboulangerie.metrics.service.port | int | `9000` | Metrics service port. |
+| maboulangerie.metrics.service.portName | string | `"metrics"` | Metrics service port name. |
+| maboulangerie.metrics.service.targetPort | int | `9000` | Metrics service target port. |
+| maboulangerie.metrics.service.type | string | `"ClusterIP"` | Type of metrics service to create. |
+| maboulangerie.metrics.serviceMonitor.annotations | object | `{}` | Prometheus ServiceMonitor annotations. |
+| maboulangerie.metrics.serviceMonitor.enabled | bool | `false` | Enable a prometheus ServiceMonitor. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].basicAuth.password | string | `""` | The secret in the service monitor namespace that contains the password for authentication. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].basicAuth.username | string | `""` | The secret in the service monitor namespace that contains the username for authentication. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].bearerTokenSecret.key | string | `""` | Secret key to mount to read bearer token for scraping targets. The secret needs to be in the same namespace as the service monitor and accessible by the Prometheus Operator. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].bearerTokenSecret.name | string | `""` | Secret name to mount to read bearer token for scraping targets. The secret needs to be in the same namespace as the service monitor and accessible by the Prometheus Operator. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].honorLabels | bool | `false` | When true, honorLabels preserves the metric’s labels when they collide with the target’s labels. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].interval | string | `"30s"` | Prometheus ServiceMonitor interval. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].metricRelabelings | list | `[]` | Prometheus MetricRelabelConfigs to apply to samples before ingestion. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].path | string | `"/metrics"` | Path used by the Prometheus ServiceMonitor to scrape metrics. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].relabelings | list | `[]` | Prometheus RelabelConfigs to apply to samples before scraping. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].scheme | string | `""` | Prometheus ServiceMonitor scheme. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].scrapeTimeout | string | `"10s"` | Prometheus ServiceMonitor scrapeTimeout. If empty, Prometheus uses the global scrape timeout unless it is less than the target's scrape interval value in which the latter is used. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].selector | object | `{}` | Prometheus ServiceMonitor selector. |
+| maboulangerie.metrics.serviceMonitor.endpoints[0].tlsConfig | object | `{}` | Prometheus ServiceMonitor tlsConfig. |
+| maboulangerie.metrics.serviceMonitor.labels | object | `{}` | Prometheus ServiceMonitor labels. |
 
 #### NetworkPolicy
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.networkPolicy.annotations | object | `{}` | Annotations to be added to the app NetworkPolicy. |
-| ocr.networkPolicy.create | bool | `false` | Create NetworkPolicy object for the app. The policy always selects this component's pods only (via its selector labels), never the whole namespace. |
-| ocr.networkPolicy.egress | list | `[]` | Egress rules for the NetworkPolicy object. |
-| ocr.networkPolicy.ingress | list | `[]` | Ingress rules for the NetworkPolicy object. |
-| ocr.networkPolicy.labels | object | `{}` | Labels to be added to the app NetworkPolicy. |
-| ocr.networkPolicy.policyTypes | list | `["Ingress"]` | Policy types used in the NetworkPolicy object. |
+| maboulangerie.networkPolicy.annotations | object | `{}` | Annotations to be added to the app NetworkPolicy. |
+| maboulangerie.networkPolicy.create | bool | `false` | Create NetworkPolicy object for the app. The policy always selects this component's pods only (via its selector labels), never the whole namespace. |
+| maboulangerie.networkPolicy.egress | list | `[]` | Egress rules for the NetworkPolicy object. |
+| maboulangerie.networkPolicy.ingress | list | `[]` | Ingress rules for the NetworkPolicy object. |
+| maboulangerie.networkPolicy.labels | object | `{}` | Labels to be added to the app NetworkPolicy. |
+| maboulangerie.networkPolicy.policyTypes | list | `["Ingress"]` | Policy types used in the NetworkPolicy object. |
 
 #### Pdb
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.pdb.annotations | object | `{}` | Annotations to be added to app pdb. |
-| ocr.pdb.enabled | bool | `false` | Deploy a PodDisruptionBudget for the app |
-| ocr.pdb.labels | object | `{}` | Labels to be added to app pdb. |
-| ocr.pdb.maxUnavailable | string | `""` | Number of pods that are unavailable after eviction as number or percentage (eg.: 50%). Has higher precedence over `ocr.pdb.minAvailable`. |
-| ocr.pdb.minAvailable | string | `""` | Number of pods that are available after eviction as number or percentage (eg.: 50%). One of `minAvailable` / `maxUnavailable` must be set when `pdb.enabled` is true - a budget of 0 is the same as having no budget at all, so leaving both empty fails at render time. |
+| maboulangerie.pdb.annotations | object | `{}` | Annotations to be added to app pdb. |
+| maboulangerie.pdb.enabled | bool | `false` | Deploy a PodDisruptionBudget for the app |
+| maboulangerie.pdb.labels | object | `{}` | Labels to be added to app pdb. |
+| maboulangerie.pdb.maxUnavailable | string | `""` | Number of pods that are unavailable after eviction as number or percentage (eg.: 50%). Has higher precedence over `maboulangerie.pdb.minAvailable`. |
+| maboulangerie.pdb.minAvailable | string | `""` | Number of pods that are available after eviction as number or percentage (eg.: 50%). One of `minAvailable` / `maxUnavailable` must be set when `pdb.enabled` is true - a budget of 0 is the same as having no budget at all, so leaving both empty fails at render time. |
 
 #### Probes
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.probes.livenessProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Ocr container healthcheck (livenessProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
-| ocr.probes.livenessProbe.failureThreshold | int | `3` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
-| ocr.probes.livenessProbe.initialDelaySeconds | int | `30` | Number of seconds after the container has started before probe is initiated. |
-| ocr.probes.livenessProbe.periodSeconds | int | `30` | How often (in seconds) to perform the probe. |
-| ocr.probes.livenessProbe.successThreshold | int | `1` | Minimum consecutive successes for the probe to be considered successful after having failed. |
-| ocr.probes.livenessProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
-| ocr.probes.readinessProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Ocr container healthcheck (readinessProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
-| ocr.probes.readinessProbe.failureThreshold | int | `2` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
-| ocr.probes.readinessProbe.initialDelaySeconds | int | `10` | Number of seconds after the container has started before probe is initiated. |
-| ocr.probes.readinessProbe.periodSeconds | int | `10` | How often (in seconds) to perform the probe. |
-| ocr.probes.readinessProbe.successThreshold | int | `2` | Minimum consecutive successes for the probe to be considered successful after having failed. |
-| ocr.probes.readinessProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
-| ocr.probes.startupProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Ocr container healthcheck (startupProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
-| ocr.probes.startupProbe.failureThreshold | int | `10` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
-| ocr.probes.startupProbe.initialDelaySeconds | int | `0` | Number of seconds after the container has started before probe is initiated. |
-| ocr.probes.startupProbe.periodSeconds | int | `10` | How often (in seconds) to perform the probe. |
-| ocr.probes.startupProbe.successThreshold | int | `1` | Minimum consecutive successes for the probe to be considered successful after having failed. |
-| ocr.probes.startupProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
+| maboulangerie.probes.livenessProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Maboulangerie container healthcheck (livenessProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
+| maboulangerie.probes.livenessProbe.failureThreshold | int | `3` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
+| maboulangerie.probes.livenessProbe.initialDelaySeconds | int | `30` | Number of seconds after the container has started before probe is initiated. |
+| maboulangerie.probes.livenessProbe.periodSeconds | int | `30` | How often (in seconds) to perform the probe. |
+| maboulangerie.probes.livenessProbe.successThreshold | int | `1` | Minimum consecutive successes for the probe to be considered successful after having failed. |
+| maboulangerie.probes.livenessProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
+| maboulangerie.probes.readinessProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Maboulangerie container healthcheck (readinessProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
+| maboulangerie.probes.readinessProbe.failureThreshold | int | `2` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
+| maboulangerie.probes.readinessProbe.initialDelaySeconds | int | `10` | Number of seconds after the container has started before probe is initiated. |
+| maboulangerie.probes.readinessProbe.periodSeconds | int | `10` | How often (in seconds) to perform the probe. |
+| maboulangerie.probes.readinessProbe.successThreshold | int | `2` | Minimum consecutive successes for the probe to be considered successful after having failed. |
+| maboulangerie.probes.readinessProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
+| maboulangerie.probes.startupProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Maboulangerie container healthcheck (startupProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
+| maboulangerie.probes.startupProbe.failureThreshold | int | `10` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
+| maboulangerie.probes.startupProbe.initialDelaySeconds | int | `0` | Number of seconds after the container has started before probe is initiated. |
+| maboulangerie.probes.startupProbe.periodSeconds | int | `10` | How often (in seconds) to perform the probe. |
+| maboulangerie.probes.startupProbe.successThreshold | int | `1` | Minimum consecutive successes for the probe to be considered successful after having failed. |
+| maboulangerie.probes.startupProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
 
 #### Resources
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.resources.limits.cpu | string | `"500m"` | CPU limit for the app. |
-| ocr.resources.limits.memory | string | `"2Gi"` | Memory limit for the app. |
-| ocr.resources.requests.cpu | string | `"100m"` | CPU request for the app. |
-| ocr.resources.requests.memory | string | `"256Mi"` | Memory request for the app. |
+| maboulangerie.resources.limits.cpu | string | `"500m"` | CPU limit for the app. |
+| maboulangerie.resources.limits.memory | string | `"2Gi"` | Memory limit for the app. |
+| maboulangerie.resources.requests.cpu | string | `"100m"` | CPU request for the app. |
+| maboulangerie.resources.requests.memory | string | `"256Mi"` | Memory request for the app. |
 
 #### Service
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.service.enabled | bool | `true` | Whether or not to create a Service for the app. Set to `false` for components that don't accept traffic (e.g. a queue consumer with no `containerPort`). |
-| ocr.service.extraPorts | list | `[]` | Extra service ports. |
-| ocr.service.nodePort | int | `null` (allocated by Kubernetes) | Port used when type is `NodePort` to expose the service on the given node port. Left empty, Kubernetes allocates one from the configured node-port range, which avoids two releases of this chart colliding on the same hardcoded port. |
-| ocr.service.port | int | `80` | Port used by the service. |
-| ocr.service.portName | string | `"http"` | Port name used by the service. |
-| ocr.service.protocol | string | `"TCP"` | Protocol used by the service. |
-| ocr.service.type | string | `"ClusterIP"` | Type of service to create for the app. |
+| maboulangerie.service.enabled | bool | `true` | Whether or not to create a Service for the app. Set to `false` for components that don't accept traffic (e.g. a queue consumer with no `containerPort`). |
+| maboulangerie.service.extraPorts | list | `[]` | Extra service ports. |
+| maboulangerie.service.nodePort | int | `null` (allocated by Kubernetes) | Port used when type is `NodePort` to expose the service on the given node port. Left empty, Kubernetes allocates one from the configured node-port range, which avoids two releases of this chart colliding on the same hardcoded port. |
+| maboulangerie.service.port | int | `80` | Port used by the service. |
+| maboulangerie.service.portName | string | `"http"` | Port name used by the service. |
+| maboulangerie.service.protocol | string | `"TCP"` | Protocol used by the service. |
+| maboulangerie.service.type | string | `"ClusterIP"` | Type of service to create for the app. |
 
 #### ServiceAccount
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.serviceAccount.annotations | object | `{}` | Annotations applied to created service account. |
-| ocr.serviceAccount.automountServiceAccountToken | bool | `false` | Should the service account access token be automount in the pod. |
-| ocr.serviceAccount.clusterRole.create | bool | `false` | Should the clusterRole be created. |
-| ocr.serviceAccount.clusterRole.rules | list | `[]` | ClusterRole rules associated with the service account. |
-| ocr.serviceAccount.create | bool | `false` | Create a service account. |
-| ocr.serviceAccount.enabled | bool | `false` | Enable the service account. |
-| ocr.serviceAccount.name | string | `""` | Service account name. |
-| ocr.serviceAccount.role.create | bool | `false` | Should the role be created. |
-| ocr.serviceAccount.role.rules | list | `[]` | Role rules associated with the service account. |
+| maboulangerie.serviceAccount.annotations | object | `{}` | Annotations applied to created service account. |
+| maboulangerie.serviceAccount.automountServiceAccountToken | bool | `false` | Should the service account access token be automount in the pod. |
+| maboulangerie.serviceAccount.clusterRole.create | bool | `false` | Should the clusterRole be created. |
+| maboulangerie.serviceAccount.clusterRole.rules | list | `[]` | ClusterRole rules associated with the service account. |
+| maboulangerie.serviceAccount.create | bool | `false` | Create a service account. |
+| maboulangerie.serviceAccount.enabled | bool | `false` | Enable the service account. |
+| maboulangerie.serviceAccount.name | string | `""` | Service account name. |
+| maboulangerie.serviceAccount.role.create | bool | `false` | Should the role be created. |
+| maboulangerie.serviceAccount.role.rules | list | `[]` | Role rules associated with the service account. |
 
 #### Strategy
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| ocr.strategy.rollingUpdate.maxSurge | int | `1` | The maximum number of pods that can be scheduled above the desired number of pods. |
-| ocr.strategy.rollingUpdate.maxUnavailable | int | `1` | The maximum number of pods that can be unavailable during the update process. |
-| ocr.strategy.type | string | `"RollingUpdate"` | Strategy type used to replace old Pods by new ones, can be `Recreate` or `RollingUpdate`. Only applied when `deploymentType` is "Deployment". |
-
-### OcrLayout
-
-#### General
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.affinity | object | `{}` | Affinity used for app pod. |
-| ocr_layout.args | list | `[]` | Ocr_layout container command args. |
-| ocr_layout.automountServiceAccountToken | bool | `false` | Mount the ServiceAccount token into the app pods. Defaults to false so a compromised container holds no API credentials; the API server does not need the token unless the app actually talks to the Kubernetes API. Applied at pod level so it holds even when `serviceAccount.name` points at an SA that automounts. |
-| ocr_layout.command | list | `[]` | Ocr_layout container command. |
-| ocr_layout.containerPort | string | `nil` | Ocr_layout container port number. Set to `null`/`0` (and disable `service`/probes) for components that don't listen on any port (e.g. a queue consumer). |
-| ocr_layout.containerPortName | string | `"http"` | Ocr_layout container port name. |
-| ocr_layout.deploymentType | string | `"Deployment"` | Workload kind to deploy the app as. One of "Deployment", "StatefulSet" or "DaemonSet" (validated at render time - an unknown value fails instead of producing a release with no workload). Use the top-level `jobs` / `cronjobs` maps for one-off or scheduled workloads. Some values only apply to certain kinds: `replicaCount`/`autoscaling` and `strategy` are Deployment-only (`autoscaling` also works on a StatefulSet), `volumeClaims`/`extraVolumeClaims` are StatefulSet-only, and `updateStrategy` covers StatefulSet and DaemonSet. |
-| ocr_layout.dnsConfig | object | `{}` | Pod DNS configuration, merged with `dnsPolicy` by the kubelet. |
-| ocr_layout.dnsPolicy | string | `""` (`ClusterFirstWithHostNet` when `hostNetwork` is true) | Pod DNS policy. Left empty, it defaults to `ClusterFirstWithHostNet` when `hostNetwork` is true (otherwise a hostNetwork pod silently stops resolving cluster DNS) and to the Kubernetes default `ClusterFirst` when it isn't. |
-| ocr_layout.enableServiceLinks | bool | `false` | Inject the legacy `{SVC}_SERVICE_HOST`/`_PORT` environment variables for every Service in the namespace. Defaults to false: the variables are rarely used, leak the namespace's topology into every container, and can collide with the app's own configuration. Set to true only for an app that genuinely reads them. |
-| ocr_layout.env | object | `{}` | Map or array of environment variables to inject into the app container (`valueFrom` supported). |
-| ocr_layout.envCm | object | `{}` | Map of environment variables to inject into a configmap loaded by the app container (`valueFrom` not supported). |
-| ocr_layout.envFrom | list | `[]` | Ocr_layout container env variables loaded from configmap or secret reference. List or map (merged with `global.envFrom` above, global entries first); see `global.envFrom` for both forms. |
-| ocr_layout.envSecret | object | `{}` | Map of environment variables to inject into a secret loaded by the app container (`valueFrom` not supported). Values placed here are stored in plain text in the values file AND in the Helm release secret, so use it for non-sensitive-but-secret-shaped config only. For real credentials prefer referencing a Secret you manage elsewhere via `envFrom`, or have an operator materialise it (see the `VaultStaticSecret` example under `extraObjects`). |
-| ocr_layout.extraContainers | list | `[]` | Extra containers to add to the app pod as sidecars. |
-| ocr_layout.extraPorts | list | `[]` | Ocr_layout extra container ports. |
-| ocr_layout.extraVolumeClaims | list | `[]` | Additional volumeClaims to add, concatenated with `volumeClaims` above at render time. |
-| ocr_layout.extraVolumeMounts | list | `[]` | Additional volumeMounts to add, concatenated with `volumeMounts` above at render time. |
-| ocr_layout.extraVolumes | list | `[]` | Additional volumes to add, concatenated with `volumes` above at render time (e.g. to mount a cert or config from a values override without repeating the chart's own volumes). |
-| ocr_layout.hostAliases | list | `[]` | Host aliases that will be injected at pod-level into /etc/hosts. |
-| ocr_layout.hostNetwork | bool | `false` | Share the host network namespace. Container ports then bind directly on the node, so they must not collide with anything else running there. |
-| ocr_layout.hostPID | bool | `false` | Share the host PID namespace (lets the container see and signal host processes). |
-| ocr_layout.imagePullSecrets | list | `[]` | Image credentials configuration. |
-| ocr_layout.initContainers | list | `[]` | Init containers to add to the app pod. |
-| ocr_layout.nodeSelector | object | `{}` | Default node selector for app. |
-| ocr_layout.podAnnotations | object | `{}` | Annotations for the app deployed pods. |
-| ocr_layout.podLabels | object | `{}` | Labels for the app deployed pods. |
-| ocr_layout.podSecurityContext | object | `{"fsGroup":1000,"fsGroupChangePolicy":"OnRootMismatch","runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod-level security context. Defaults to a hardened baseline that satisfies the `restricted` Pod Security Standard. Rendered via `toYaml`, so any `PodSecurityContext` field is accepted. Adjust the UID/GID to whatever your image actually ships with - `runAsNonRoot` makes the kubelet refuse to start a container that would run as root, which is the intended failure mode rather than something to switch off. Set to `null` to omit the block entirely. |
-| ocr_layout.priorityClassName | string | `""` | PriorityClass to schedule the pods with (e.g. `system-node-critical` for a node agent that must not be evicted under pressure). |
-| ocr_layout.replicaCount | int | `1` | The number of application controller pods to run. Ignored when `deploymentType` is "DaemonSet" (one pod per node) or when `autoscaling.enabled` is true. |
-| ocr_layout.revisionHistoryLimit | int | `10` | Revision history limit for the app. |
-| ocr_layout.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"privileged":false,"readOnlyRootFilesystem":true,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000}` | Container-level security context. Defaults to a hardened baseline that satisfies the `restricted` Pod Security Standard: no privilege escalation, no capabilities, immutable root filesystem. Rendered via `toYaml`, so any `SecurityContext` field is accepted. Note `readOnlyRootFilesystem` requires the app to write only to mounted volumes - the default `volumes`/`volumeMounts` below provide an `emptyDir` on /tmp for that reason. Set to `null` to omit the block entirely. |
-| ocr_layout.terminationGracePeriodSeconds | int | `null` (Kubernetes default of 30) | Grace period, in seconds, given to the pod to shut down cleanly before it is killed. |
-| ocr_layout.tolerations | list | `[]` | Default tolerations for app. |
-| ocr_layout.topologySpreadConstraints | list | `[]` | Topology spread constraints used to spread the pods across failure domains. |
-| ocr_layout.updateStrategy | object | `{}` | Update strategy applied when `deploymentType` is "StatefulSet" or "DaemonSet" (ignored for a Deployment, which uses `strategy` above). Rendered verbatim via `toYaml`, so it takes the native `StatefulSetUpdateStrategy`/`DaemonSetUpdateStrategy` shape of the selected kind; left empty, Kubernetes applies its own default (`RollingUpdate` for both). |
-| ocr_layout.volumeClaims | list | `[]` | List of volumeClaims to add, rendered as the StatefulSet's `volumeClaimTemplates`. Requires `deploymentType: "StatefulSet"` - setting it on a Deployment or DaemonSet fails at render time rather than being silently dropped (use `volumes`/`extraVolumes` there instead). |
-| ocr_layout.volumeMounts | list | `[{"mountPath":"/tmp","name":"tmp"}]` | List of mounts to add (normally used with `volumes` or `volumeClaims`). Prefer this for mounts the chart itself always needs; use `extraVolumeMounts` below for anything you add on top, so overriding one doesn't require repeating the other. Defaults to the `/tmp` mount backing the hardened `readOnlyRootFilesystem` default (see `volumes` above). |
-| ocr_layout.volumes | list | `[{"emptyDir":{},"name":"tmp"}]` | List of volumes to add. Prefer this for volumes the chart itself always needs (e.g. security-hardening `emptyDir`s); use `extraVolumes` below for anything you add on top, so overriding one doesn't require repeating the other. Defaults to a `/tmp` `emptyDir`, which is what makes the default `securityContext.readOnlyRootFilesystem: true` usable - drop it only if you also relax that. Helm replaces lists wholesale rather than merging them, so overriding this key means restating the entries you want to keep. |
-
-#### Autoscaling
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.autoscaling.enabled | bool | `false` | Enable Horizontal Pod Autoscaler for the app. |
-| ocr_layout.autoscaling.maxReplicas | int | `3` | Maximum number of replicas for the app. |
-| ocr_layout.autoscaling.minReplicas | int | `1` | Minimum number of replicas for the app. |
-| ocr_layout.autoscaling.targetCPUUtilizationPercentage | int | `80` | Average CPU utilization percentage for the app. |
-| ocr_layout.autoscaling.targetMemoryUtilizationPercentage | int | `80` | Average memory utilization percentage for the app. |
-
-#### GrpcRoute
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.grpcRoute.annotations | object | `{}` | Additional GRPCRoute annotations. |
-| ocr_layout.grpcRoute.enabled | bool | `false` | Enable a GRPCRoute resource for this service. |
-| ocr_layout.grpcRoute.hostnames | list | `[]` | Hostnames for the GRPCRoute to match. |
-| ocr_layout.grpcRoute.labels | object | `{}` | Additional GRPCRoute labels. |
-| ocr_layout.grpcRoute.parentRefs | list | `[]` | Parent references (Gateways) to attach the GRPCRoute to. |
-| ocr_layout.grpcRoute.rules | list | `[]` | Routing rules for the GRPCRoute. |
-
-#### HttpRoute
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.httpRoute.annotations | object | `{}` | Additional HTTPRoute annotations. |
-| ocr_layout.httpRoute.enabled | bool | `false` | Enable an HTTPRoute resource for this service. |
-| ocr_layout.httpRoute.hostnames | list | `[]` | Hostnames for the HTTPRoute to match. |
-| ocr_layout.httpRoute.labels | object | `{}` | Additional HTTPRoute labels. |
-| ocr_layout.httpRoute.parentRefs | list | `[]` | Parent references (Gateways) to attach the HTTPRoute to. |
-| ocr_layout.httpRoute.rules | list | `[]` | Routing rules for the HTTPRoute. |
-
-#### Image
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.image.digest | string | `""` | Image digest (`sha256:...`). When set it takes precedence over `tag`, pinning the exact image content so the same release can never resolve to a different build - preferred over a mutable tag for anything you deploy to production. |
-| ocr_layout.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy for the app. |
-| ocr_layout.image.registry | string | `"ghcr.io"` | Registry to use for the app. |
-| ocr_layout.image.repository | string | `"ia-generative/muffin/worker-ocr-layout"` | Repository to use for the app. |
-| ocr_layout.image.tag | string | `""` | Tag to use for the app. Overrides the image tag whose default is the chart appVersion. |
-
-#### Ingress
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.ingress.annotations | object | `{}` | Additional ingress annotations. |
-| ocr_layout.ingress.className | string | `""` | Defines which ingress controller will implement the resource. |
-| ocr_layout.ingress.enabled | bool | `false` | Whether or not ingress should be enabled. |
-| ocr_layout.ingress.hosts[0].name | string | `"domain.local"` | Name of the host record. |
-| ocr_layout.ingress.hosts[0].paths | list | `[{"backend":{"portNumber":null,"serviceName":""},"path":"/","pathType":"Prefix"}]` | Paths of the host record to manage routing (avoids repeating the same host for multiple paths/backends). |
-| ocr_layout.ingress.hosts[0].paths[0].backend.portNumber | string | `nil` | Port used by the backend service linked to the path (leave null to use the app service port). |
-| ocr_layout.ingress.hosts[0].paths[0].backend.serviceName | string | `""` | Name of the backend service linked to the path (leave empty to use the app service). |
-| ocr_layout.ingress.hosts[0].paths[0].path | string | `"/"` | Path of the host record to manage routing. |
-| ocr_layout.ingress.hosts[0].paths[0].pathType | string | `"Prefix"` | Path type of the host record. |
-| ocr_layout.ingress.labels | object | `{}` | Additional ingress labels. |
-| ocr_layout.ingress.tls | list | `[]` | Enable TLS configuration. |
-
-#### KedaAutoscaler
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.kedaAutoscaler.cooldownPeriod | string | `nil` | Seconds without work before the last replica is stopped (KEDA's own default, 300, when null). |
-| ocr_layout.kedaAutoscaler.enabled | bool | `false` | Scale the app with KEDA on the length of the Redis lists (Celery queues) it reads, instead of the HPA (`autoscaling`, to leave disabled). Needs KEDA in the cluster: renders a ScaledObject and a TriggerAuthentication. |
-| ocr_layout.kedaAutoscaler.listLength | int | `5` | Messages waiting per replica before KEDA adds one. |
-| ocr_layout.kedaAutoscaler.maxReplicaCount | int | `3` | Maximum number of replicas. |
-| ocr_layout.kedaAutoscaler.minReplicaCount | int | `0` | Minimum number of replicas (0 lets the app rest when its queues are empty). |
-| ocr_layout.kedaAutoscaler.pollingInterval | int | `30` | Seconds between two checks of the lists. |
-| ocr_layout.kedaAutoscaler.queues | list | `[]` | Redis lists to watch, KEDA scaling on the busiest. A Celery queue is a list of the same name, and the messages of a lower priority are in a list of their own (`<queue>\x06\x16<priority>`). |
-| ocr_layout.kedaAutoscaler.redis.address | string | `""` | Address of the Redis KEDA polls, `host:port`. Empty: the Service of the redis sub-chart, in the release's namespace. |
-| ocr_layout.kedaAutoscaler.redis.secretKey | string | `"REDIS_PASSWORD"` | Key of that password in the secret. |
-| ocr_layout.kedaAutoscaler.redis.secretRef | string | `"muffin-redis"` | Secret that holds the Redis password, for the TriggerAuthentication (KEDA is not Sentinel-aware and needs it itself). |
-
-#### Metrics
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.metrics.enabled | bool | `false` | Deploy metrics service. |
-| ocr_layout.metrics.service.annotations | object | `{}` | Metrics service annotations. |
-| ocr_layout.metrics.service.labels | object | `{}` | Metrics service labels. |
-| ocr_layout.metrics.service.port | int | `9000` | Metrics service port. |
-| ocr_layout.metrics.service.portName | string | `"metrics"` | Metrics service port name. |
-| ocr_layout.metrics.service.targetPort | int | `9000` | Metrics service target port. |
-| ocr_layout.metrics.service.type | string | `"ClusterIP"` | Type of metrics service to create. |
-| ocr_layout.metrics.serviceMonitor.annotations | object | `{}` | Prometheus ServiceMonitor annotations. |
-| ocr_layout.metrics.serviceMonitor.enabled | bool | `false` | Enable a prometheus ServiceMonitor. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].basicAuth.password | string | `""` | The secret in the service monitor namespace that contains the password for authentication. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].basicAuth.username | string | `""` | The secret in the service monitor namespace that contains the username for authentication. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].bearerTokenSecret.key | string | `""` | Secret key to mount to read bearer token for scraping targets. The secret needs to be in the same namespace as the service monitor and accessible by the Prometheus Operator. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].bearerTokenSecret.name | string | `""` | Secret name to mount to read bearer token for scraping targets. The secret needs to be in the same namespace as the service monitor and accessible by the Prometheus Operator. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].honorLabels | bool | `false` | When true, honorLabels preserves the metric’s labels when they collide with the target’s labels. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].interval | string | `"30s"` | Prometheus ServiceMonitor interval. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].metricRelabelings | list | `[]` | Prometheus MetricRelabelConfigs to apply to samples before ingestion. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].path | string | `"/metrics"` | Path used by the Prometheus ServiceMonitor to scrape metrics. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].relabelings | list | `[]` | Prometheus RelabelConfigs to apply to samples before scraping. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].scheme | string | `""` | Prometheus ServiceMonitor scheme. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].scrapeTimeout | string | `"10s"` | Prometheus ServiceMonitor scrapeTimeout. If empty, Prometheus uses the global scrape timeout unless it is less than the target's scrape interval value in which the latter is used. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].selector | object | `{}` | Prometheus ServiceMonitor selector. |
-| ocr_layout.metrics.serviceMonitor.endpoints[0].tlsConfig | object | `{}` | Prometheus ServiceMonitor tlsConfig. |
-| ocr_layout.metrics.serviceMonitor.labels | object | `{}` | Prometheus ServiceMonitor labels. |
-
-#### NetworkPolicy
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.networkPolicy.annotations | object | `{}` | Annotations to be added to the app NetworkPolicy. |
-| ocr_layout.networkPolicy.create | bool | `false` | Create NetworkPolicy object for the app. The policy always selects this component's pods only (via its selector labels), never the whole namespace. |
-| ocr_layout.networkPolicy.egress | list | `[]` | Egress rules for the NetworkPolicy object. |
-| ocr_layout.networkPolicy.ingress | list | `[]` | Ingress rules for the NetworkPolicy object. |
-| ocr_layout.networkPolicy.labels | object | `{}` | Labels to be added to the app NetworkPolicy. |
-| ocr_layout.networkPolicy.policyTypes | list | `["Ingress"]` | Policy types used in the NetworkPolicy object. |
-
-#### Pdb
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.pdb.annotations | object | `{}` | Annotations to be added to app pdb. |
-| ocr_layout.pdb.enabled | bool | `false` | Deploy a PodDisruptionBudget for the app |
-| ocr_layout.pdb.labels | object | `{}` | Labels to be added to app pdb. |
-| ocr_layout.pdb.maxUnavailable | string | `""` | Number of pods that are unavailable after eviction as number or percentage (eg.: 50%). Has higher precedence over `ocr_layout.pdb.minAvailable`. |
-| ocr_layout.pdb.minAvailable | string | `""` | Number of pods that are available after eviction as number or percentage (eg.: 50%). One of `minAvailable` / `maxUnavailable` must be set when `pdb.enabled` is true - a budget of 0 is the same as having no budget at all, so leaving both empty fails at render time. |
-
-#### Probes
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.probes.livenessProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Ocr_layout container healthcheck (livenessProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
-| ocr_layout.probes.livenessProbe.failureThreshold | int | `3` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
-| ocr_layout.probes.livenessProbe.initialDelaySeconds | int | `30` | Number of seconds after the container has started before probe is initiated. |
-| ocr_layout.probes.livenessProbe.periodSeconds | int | `30` | How often (in seconds) to perform the probe. |
-| ocr_layout.probes.livenessProbe.successThreshold | int | `1` | Minimum consecutive successes for the probe to be considered successful after having failed. |
-| ocr_layout.probes.livenessProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
-| ocr_layout.probes.readinessProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Ocr_layout container healthcheck (readinessProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
-| ocr_layout.probes.readinessProbe.failureThreshold | int | `2` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
-| ocr_layout.probes.readinessProbe.initialDelaySeconds | int | `10` | Number of seconds after the container has started before probe is initiated. |
-| ocr_layout.probes.readinessProbe.periodSeconds | int | `10` | How often (in seconds) to perform the probe. |
-| ocr_layout.probes.readinessProbe.successThreshold | int | `2` | Minimum consecutive successes for the probe to be considered successful after having failed. |
-| ocr_layout.probes.readinessProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
-| ocr_layout.probes.startupProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Ocr_layout container healthcheck (startupProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
-| ocr_layout.probes.startupProbe.failureThreshold | int | `10` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
-| ocr_layout.probes.startupProbe.initialDelaySeconds | int | `0` | Number of seconds after the container has started before probe is initiated. |
-| ocr_layout.probes.startupProbe.periodSeconds | int | `10` | How often (in seconds) to perform the probe. |
-| ocr_layout.probes.startupProbe.successThreshold | int | `1` | Minimum consecutive successes for the probe to be considered successful after having failed. |
-| ocr_layout.probes.startupProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
-
-#### Resources
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.resources.limits.cpu | string | `"500m"` | CPU limit for the app. |
-| ocr_layout.resources.limits.memory | string | `"2Gi"` | Memory limit for the app. |
-| ocr_layout.resources.requests.cpu | string | `"100m"` | CPU request for the app. |
-| ocr_layout.resources.requests.memory | string | `"256Mi"` | Memory request for the app. |
-
-#### Service
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.service.enabled | bool | `true` | Whether or not to create a Service for the app. Set to `false` for components that don't accept traffic (e.g. a queue consumer with no `containerPort`). |
-| ocr_layout.service.extraPorts | list | `[]` | Extra service ports. |
-| ocr_layout.service.nodePort | int | `null` (allocated by Kubernetes) | Port used when type is `NodePort` to expose the service on the given node port. Left empty, Kubernetes allocates one from the configured node-port range, which avoids two releases of this chart colliding on the same hardcoded port. |
-| ocr_layout.service.port | int | `80` | Port used by the service. |
-| ocr_layout.service.portName | string | `"http"` | Port name used by the service. |
-| ocr_layout.service.protocol | string | `"TCP"` | Protocol used by the service. |
-| ocr_layout.service.type | string | `"ClusterIP"` | Type of service to create for the app. |
-
-#### ServiceAccount
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.serviceAccount.annotations | object | `{}` | Annotations applied to created service account. |
-| ocr_layout.serviceAccount.automountServiceAccountToken | bool | `false` | Should the service account access token be automount in the pod. |
-| ocr_layout.serviceAccount.clusterRole.create | bool | `false` | Should the clusterRole be created. |
-| ocr_layout.serviceAccount.clusterRole.rules | list | `[]` | ClusterRole rules associated with the service account. |
-| ocr_layout.serviceAccount.create | bool | `false` | Create a service account. |
-| ocr_layout.serviceAccount.enabled | bool | `false` | Enable the service account. |
-| ocr_layout.serviceAccount.name | string | `""` | Service account name. |
-| ocr_layout.serviceAccount.role.create | bool | `false` | Should the role be created. |
-| ocr_layout.serviceAccount.role.rules | list | `[]` | Role rules associated with the service account. |
-
-#### Strategy
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_layout.strategy.rollingUpdate.maxSurge | int | `1` | The maximum number of pods that can be scheduled above the desired number of pods. |
-| ocr_layout.strategy.rollingUpdate.maxUnavailable | int | `1` | The maximum number of pods that can be unavailable during the update process. |
-| ocr_layout.strategy.type | string | `"RollingUpdate"` | Strategy type used to replace old Pods by new ones, can be `Recreate` or `RollingUpdate`. Only applied when `deploymentType` is "Deployment". |
-
-### OcrTable
-
-#### General
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.affinity | object | `{}` | Affinity used for app pod. |
-| ocr_table.args | list | `[]` | Ocr_table container command args. |
-| ocr_table.automountServiceAccountToken | bool | `false` | Mount the ServiceAccount token into the app pods. Defaults to false so a compromised container holds no API credentials; the API server does not need the token unless the app actually talks to the Kubernetes API. Applied at pod level so it holds even when `serviceAccount.name` points at an SA that automounts. |
-| ocr_table.command | list | `[]` | Ocr_table container command. |
-| ocr_table.containerPort | string | `nil` | Ocr_table container port number. Set to `null`/`0` (and disable `service`/probes) for components that don't listen on any port (e.g. a queue consumer). |
-| ocr_table.containerPortName | string | `"http"` | Ocr_table container port name. |
-| ocr_table.deploymentType | string | `"Deployment"` | Workload kind to deploy the app as. One of "Deployment", "StatefulSet" or "DaemonSet" (validated at render time - an unknown value fails instead of producing a release with no workload). Use the top-level `jobs` / `cronjobs` maps for one-off or scheduled workloads. Some values only apply to certain kinds: `replicaCount`/`autoscaling` and `strategy` are Deployment-only (`autoscaling` also works on a StatefulSet), `volumeClaims`/`extraVolumeClaims` are StatefulSet-only, and `updateStrategy` covers StatefulSet and DaemonSet. |
-| ocr_table.dnsConfig | object | `{}` | Pod DNS configuration, merged with `dnsPolicy` by the kubelet. |
-| ocr_table.dnsPolicy | string | `""` (`ClusterFirstWithHostNet` when `hostNetwork` is true) | Pod DNS policy. Left empty, it defaults to `ClusterFirstWithHostNet` when `hostNetwork` is true (otherwise a hostNetwork pod silently stops resolving cluster DNS) and to the Kubernetes default `ClusterFirst` when it isn't. |
-| ocr_table.enableServiceLinks | bool | `false` | Inject the legacy `{SVC}_SERVICE_HOST`/`_PORT` environment variables for every Service in the namespace. Defaults to false: the variables are rarely used, leak the namespace's topology into every container, and can collide with the app's own configuration. Set to true only for an app that genuinely reads them. |
-| ocr_table.env | object | `{}` | Map or array of environment variables to inject into the app container (`valueFrom` supported). |
-| ocr_table.envCm | object | `{}` | Map of environment variables to inject into a configmap loaded by the app container (`valueFrom` not supported). |
-| ocr_table.envFrom | list | `[]` | Ocr_table container env variables loaded from configmap or secret reference. List or map (merged with `global.envFrom` above, global entries first); see `global.envFrom` for both forms. |
-| ocr_table.envSecret | object | `{}` | Map of environment variables to inject into a secret loaded by the app container (`valueFrom` not supported). Values placed here are stored in plain text in the values file AND in the Helm release secret, so use it for non-sensitive-but-secret-shaped config only. For real credentials prefer referencing a Secret you manage elsewhere via `envFrom`, or have an operator materialise it (see the `VaultStaticSecret` example under `extraObjects`). |
-| ocr_table.extraContainers | list | `[]` | Extra containers to add to the app pod as sidecars. |
-| ocr_table.extraPorts | list | `[]` | Ocr_table extra container ports. |
-| ocr_table.extraVolumeClaims | list | `[]` | Additional volumeClaims to add, concatenated with `volumeClaims` above at render time. |
-| ocr_table.extraVolumeMounts | list | `[]` | Additional volumeMounts to add, concatenated with `volumeMounts` above at render time. |
-| ocr_table.extraVolumes | list | `[]` | Additional volumes to add, concatenated with `volumes` above at render time (e.g. to mount a cert or config from a values override without repeating the chart's own volumes). |
-| ocr_table.hostAliases | list | `[]` | Host aliases that will be injected at pod-level into /etc/hosts. |
-| ocr_table.hostNetwork | bool | `false` | Share the host network namespace. Container ports then bind directly on the node, so they must not collide with anything else running there. |
-| ocr_table.hostPID | bool | `false` | Share the host PID namespace (lets the container see and signal host processes). |
-| ocr_table.imagePullSecrets | list | `[]` | Image credentials configuration. |
-| ocr_table.initContainers | list | `[]` | Init containers to add to the app pod. |
-| ocr_table.nodeSelector | object | `{}` | Default node selector for app. |
-| ocr_table.podAnnotations | object | `{}` | Annotations for the app deployed pods. |
-| ocr_table.podLabels | object | `{}` | Labels for the app deployed pods. |
-| ocr_table.podSecurityContext | object | `{"fsGroup":1000,"fsGroupChangePolicy":"OnRootMismatch","runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod-level security context. Defaults to a hardened baseline that satisfies the `restricted` Pod Security Standard. Rendered via `toYaml`, so any `PodSecurityContext` field is accepted. Adjust the UID/GID to whatever your image actually ships with - `runAsNonRoot` makes the kubelet refuse to start a container that would run as root, which is the intended failure mode rather than something to switch off. Set to `null` to omit the block entirely. |
-| ocr_table.priorityClassName | string | `""` | PriorityClass to schedule the pods with (e.g. `system-node-critical` for a node agent that must not be evicted under pressure). |
-| ocr_table.replicaCount | int | `1` | The number of application controller pods to run. Ignored when `deploymentType` is "DaemonSet" (one pod per node) or when `autoscaling.enabled` is true. |
-| ocr_table.revisionHistoryLimit | int | `10` | Revision history limit for the app. |
-| ocr_table.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"privileged":false,"readOnlyRootFilesystem":true,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000}` | Container-level security context. Defaults to a hardened baseline that satisfies the `restricted` Pod Security Standard: no privilege escalation, no capabilities, immutable root filesystem. Rendered via `toYaml`, so any `SecurityContext` field is accepted. Note `readOnlyRootFilesystem` requires the app to write only to mounted volumes - the default `volumes`/`volumeMounts` below provide an `emptyDir` on /tmp for that reason. Set to `null` to omit the block entirely. |
-| ocr_table.terminationGracePeriodSeconds | int | `null` (Kubernetes default of 30) | Grace period, in seconds, given to the pod to shut down cleanly before it is killed. |
-| ocr_table.tolerations | list | `[]` | Default tolerations for app. |
-| ocr_table.topologySpreadConstraints | list | `[]` | Topology spread constraints used to spread the pods across failure domains. |
-| ocr_table.updateStrategy | object | `{}` | Update strategy applied when `deploymentType` is "StatefulSet" or "DaemonSet" (ignored for a Deployment, which uses `strategy` above). Rendered verbatim via `toYaml`, so it takes the native `StatefulSetUpdateStrategy`/`DaemonSetUpdateStrategy` shape of the selected kind; left empty, Kubernetes applies its own default (`RollingUpdate` for both). |
-| ocr_table.volumeClaims | list | `[]` | List of volumeClaims to add, rendered as the StatefulSet's `volumeClaimTemplates`. Requires `deploymentType: "StatefulSet"` - setting it on a Deployment or DaemonSet fails at render time rather than being silently dropped (use `volumes`/`extraVolumes` there instead). |
-| ocr_table.volumeMounts | list | `[{"mountPath":"/tmp","name":"tmp"}]` | List of mounts to add (normally used with `volumes` or `volumeClaims`). Prefer this for mounts the chart itself always needs; use `extraVolumeMounts` below for anything you add on top, so overriding one doesn't require repeating the other. Defaults to the `/tmp` mount backing the hardened `readOnlyRootFilesystem` default (see `volumes` above). |
-| ocr_table.volumes | list | `[{"emptyDir":{},"name":"tmp"}]` | List of volumes to add. Prefer this for volumes the chart itself always needs (e.g. security-hardening `emptyDir`s); use `extraVolumes` below for anything you add on top, so overriding one doesn't require repeating the other. Defaults to a `/tmp` `emptyDir`, which is what makes the default `securityContext.readOnlyRootFilesystem: true` usable - drop it only if you also relax that. Helm replaces lists wholesale rather than merging them, so overriding this key means restating the entries you want to keep. |
-
-#### Autoscaling
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.autoscaling.enabled | bool | `false` | Enable Horizontal Pod Autoscaler for the app. |
-| ocr_table.autoscaling.maxReplicas | int | `3` | Maximum number of replicas for the app. |
-| ocr_table.autoscaling.minReplicas | int | `1` | Minimum number of replicas for the app. |
-| ocr_table.autoscaling.targetCPUUtilizationPercentage | int | `80` | Average CPU utilization percentage for the app. |
-| ocr_table.autoscaling.targetMemoryUtilizationPercentage | int | `80` | Average memory utilization percentage for the app. |
-
-#### GrpcRoute
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.grpcRoute.annotations | object | `{}` | Additional GRPCRoute annotations. |
-| ocr_table.grpcRoute.enabled | bool | `false` | Enable a GRPCRoute resource for this service. |
-| ocr_table.grpcRoute.hostnames | list | `[]` | Hostnames for the GRPCRoute to match. |
-| ocr_table.grpcRoute.labels | object | `{}` | Additional GRPCRoute labels. |
-| ocr_table.grpcRoute.parentRefs | list | `[]` | Parent references (Gateways) to attach the GRPCRoute to. |
-| ocr_table.grpcRoute.rules | list | `[]` | Routing rules for the GRPCRoute. |
-
-#### HttpRoute
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.httpRoute.annotations | object | `{}` | Additional HTTPRoute annotations. |
-| ocr_table.httpRoute.enabled | bool | `false` | Enable an HTTPRoute resource for this service. |
-| ocr_table.httpRoute.hostnames | list | `[]` | Hostnames for the HTTPRoute to match. |
-| ocr_table.httpRoute.labels | object | `{}` | Additional HTTPRoute labels. |
-| ocr_table.httpRoute.parentRefs | list | `[]` | Parent references (Gateways) to attach the HTTPRoute to. |
-| ocr_table.httpRoute.rules | list | `[]` | Routing rules for the HTTPRoute. |
-
-#### Image
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.image.digest | string | `""` | Image digest (`sha256:...`). When set it takes precedence over `tag`, pinning the exact image content so the same release can never resolve to a different build - preferred over a mutable tag for anything you deploy to production. |
-| ocr_table.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy for the app. |
-| ocr_table.image.registry | string | `"ghcr.io"` | Registry to use for the app. |
-| ocr_table.image.repository | string | `"ia-generative/muffin/worker-ocr-table"` | Repository to use for the app. |
-| ocr_table.image.tag | string | `""` | Tag to use for the app. Overrides the image tag whose default is the chart appVersion. |
-
-#### Ingress
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.ingress.annotations | object | `{}` | Additional ingress annotations. |
-| ocr_table.ingress.className | string | `""` | Defines which ingress controller will implement the resource. |
-| ocr_table.ingress.enabled | bool | `false` | Whether or not ingress should be enabled. |
-| ocr_table.ingress.hosts[0].name | string | `"domain.local"` | Name of the host record. |
-| ocr_table.ingress.hosts[0].paths | list | `[{"backend":{"portNumber":null,"serviceName":""},"path":"/","pathType":"Prefix"}]` | Paths of the host record to manage routing (avoids repeating the same host for multiple paths/backends). |
-| ocr_table.ingress.hosts[0].paths[0].backend.portNumber | string | `nil` | Port used by the backend service linked to the path (leave null to use the app service port). |
-| ocr_table.ingress.hosts[0].paths[0].backend.serviceName | string | `""` | Name of the backend service linked to the path (leave empty to use the app service). |
-| ocr_table.ingress.hosts[0].paths[0].path | string | `"/"` | Path of the host record to manage routing. |
-| ocr_table.ingress.hosts[0].paths[0].pathType | string | `"Prefix"` | Path type of the host record. |
-| ocr_table.ingress.labels | object | `{}` | Additional ingress labels. |
-| ocr_table.ingress.tls | list | `[]` | Enable TLS configuration. |
-
-#### KedaAutoscaler
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.kedaAutoscaler.cooldownPeriod | string | `nil` | Seconds without work before the last replica is stopped (KEDA's own default, 300, when null). |
-| ocr_table.kedaAutoscaler.enabled | bool | `false` | Scale the app with KEDA on the length of the Redis lists (Celery queues) it reads, instead of the HPA (`autoscaling`, to leave disabled). Needs KEDA in the cluster: renders a ScaledObject and a TriggerAuthentication. |
-| ocr_table.kedaAutoscaler.listLength | int | `5` | Messages waiting per replica before KEDA adds one. |
-| ocr_table.kedaAutoscaler.maxReplicaCount | int | `3` | Maximum number of replicas. |
-| ocr_table.kedaAutoscaler.minReplicaCount | int | `0` | Minimum number of replicas (0 lets the app rest when its queues are empty). |
-| ocr_table.kedaAutoscaler.pollingInterval | int | `30` | Seconds between two checks of the lists. |
-| ocr_table.kedaAutoscaler.queues | list | `[]` | Redis lists to watch, KEDA scaling on the busiest. A Celery queue is a list of the same name, and the messages of a lower priority are in a list of their own (`<queue>\x06\x16<priority>`). |
-| ocr_table.kedaAutoscaler.redis.address | string | `""` | Address of the Redis KEDA polls, `host:port`. Empty: the Service of the redis sub-chart, in the release's namespace. |
-| ocr_table.kedaAutoscaler.redis.secretKey | string | `"REDIS_PASSWORD"` | Key of that password in the secret. |
-| ocr_table.kedaAutoscaler.redis.secretRef | string | `"muffin-redis"` | Secret that holds the Redis password, for the TriggerAuthentication (KEDA is not Sentinel-aware and needs it itself). |
-
-#### Metrics
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.metrics.enabled | bool | `false` | Deploy metrics service. |
-| ocr_table.metrics.service.annotations | object | `{}` | Metrics service annotations. |
-| ocr_table.metrics.service.labels | object | `{}` | Metrics service labels. |
-| ocr_table.metrics.service.port | int | `9000` | Metrics service port. |
-| ocr_table.metrics.service.portName | string | `"metrics"` | Metrics service port name. |
-| ocr_table.metrics.service.targetPort | int | `9000` | Metrics service target port. |
-| ocr_table.metrics.service.type | string | `"ClusterIP"` | Type of metrics service to create. |
-| ocr_table.metrics.serviceMonitor.annotations | object | `{}` | Prometheus ServiceMonitor annotations. |
-| ocr_table.metrics.serviceMonitor.enabled | bool | `false` | Enable a prometheus ServiceMonitor. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].basicAuth.password | string | `""` | The secret in the service monitor namespace that contains the password for authentication. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].basicAuth.username | string | `""` | The secret in the service monitor namespace that contains the username for authentication. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].bearerTokenSecret.key | string | `""` | Secret key to mount to read bearer token for scraping targets. The secret needs to be in the same namespace as the service monitor and accessible by the Prometheus Operator. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].bearerTokenSecret.name | string | `""` | Secret name to mount to read bearer token for scraping targets. The secret needs to be in the same namespace as the service monitor and accessible by the Prometheus Operator. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].honorLabels | bool | `false` | When true, honorLabels preserves the metric’s labels when they collide with the target’s labels. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].interval | string | `"30s"` | Prometheus ServiceMonitor interval. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].metricRelabelings | list | `[]` | Prometheus MetricRelabelConfigs to apply to samples before ingestion. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].path | string | `"/metrics"` | Path used by the Prometheus ServiceMonitor to scrape metrics. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].relabelings | list | `[]` | Prometheus RelabelConfigs to apply to samples before scraping. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].scheme | string | `""` | Prometheus ServiceMonitor scheme. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].scrapeTimeout | string | `"10s"` | Prometheus ServiceMonitor scrapeTimeout. If empty, Prometheus uses the global scrape timeout unless it is less than the target's scrape interval value in which the latter is used. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].selector | object | `{}` | Prometheus ServiceMonitor selector. |
-| ocr_table.metrics.serviceMonitor.endpoints[0].tlsConfig | object | `{}` | Prometheus ServiceMonitor tlsConfig. |
-| ocr_table.metrics.serviceMonitor.labels | object | `{}` | Prometheus ServiceMonitor labels. |
-
-#### NetworkPolicy
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.networkPolicy.annotations | object | `{}` | Annotations to be added to the app NetworkPolicy. |
-| ocr_table.networkPolicy.create | bool | `false` | Create NetworkPolicy object for the app. The policy always selects this component's pods only (via its selector labels), never the whole namespace. |
-| ocr_table.networkPolicy.egress | list | `[]` | Egress rules for the NetworkPolicy object. |
-| ocr_table.networkPolicy.ingress | list | `[]` | Ingress rules for the NetworkPolicy object. |
-| ocr_table.networkPolicy.labels | object | `{}` | Labels to be added to the app NetworkPolicy. |
-| ocr_table.networkPolicy.policyTypes | list | `["Ingress"]` | Policy types used in the NetworkPolicy object. |
-
-#### Pdb
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.pdb.annotations | object | `{}` | Annotations to be added to app pdb. |
-| ocr_table.pdb.enabled | bool | `false` | Deploy a PodDisruptionBudget for the app |
-| ocr_table.pdb.labels | object | `{}` | Labels to be added to app pdb. |
-| ocr_table.pdb.maxUnavailable | string | `""` | Number of pods that are unavailable after eviction as number or percentage (eg.: 50%). Has higher precedence over `ocr_table.pdb.minAvailable`. |
-| ocr_table.pdb.minAvailable | string | `""` | Number of pods that are available after eviction as number or percentage (eg.: 50%). One of `minAvailable` / `maxUnavailable` must be set when `pdb.enabled` is true - a budget of 0 is the same as having no budget at all, so leaving both empty fails at render time. |
-
-#### Probes
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.probes.livenessProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Ocr_table container healthcheck (livenessProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
-| ocr_table.probes.livenessProbe.failureThreshold | int | `3` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
-| ocr_table.probes.livenessProbe.initialDelaySeconds | int | `30` | Number of seconds after the container has started before probe is initiated. |
-| ocr_table.probes.livenessProbe.periodSeconds | int | `30` | How often (in seconds) to perform the probe. |
-| ocr_table.probes.livenessProbe.successThreshold | int | `1` | Minimum consecutive successes for the probe to be considered successful after having failed. |
-| ocr_table.probes.livenessProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
-| ocr_table.probes.readinessProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Ocr_table container healthcheck (readinessProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
-| ocr_table.probes.readinessProbe.failureThreshold | int | `2` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
-| ocr_table.probes.readinessProbe.initialDelaySeconds | int | `10` | Number of seconds after the container has started before probe is initiated. |
-| ocr_table.probes.readinessProbe.periodSeconds | int | `10` | How often (in seconds) to perform the probe. |
-| ocr_table.probes.readinessProbe.successThreshold | int | `2` | Minimum consecutive successes for the probe to be considered successful after having failed. |
-| ocr_table.probes.readinessProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
-| ocr_table.probes.startupProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Ocr_table container healthcheck (startupProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
-| ocr_table.probes.startupProbe.failureThreshold | int | `10` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
-| ocr_table.probes.startupProbe.initialDelaySeconds | int | `0` | Number of seconds after the container has started before probe is initiated. |
-| ocr_table.probes.startupProbe.periodSeconds | int | `10` | How often (in seconds) to perform the probe. |
-| ocr_table.probes.startupProbe.successThreshold | int | `1` | Minimum consecutive successes for the probe to be considered successful after having failed. |
-| ocr_table.probes.startupProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
-
-#### Resources
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.resources.limits.cpu | string | `"500m"` | CPU limit for the app. |
-| ocr_table.resources.limits.memory | string | `"2Gi"` | Memory limit for the app. |
-| ocr_table.resources.requests.cpu | string | `"100m"` | CPU request for the app. |
-| ocr_table.resources.requests.memory | string | `"256Mi"` | Memory request for the app. |
-
-#### Service
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.service.enabled | bool | `true` | Whether or not to create a Service for the app. Set to `false` for components that don't accept traffic (e.g. a queue consumer with no `containerPort`). |
-| ocr_table.service.extraPorts | list | `[]` | Extra service ports. |
-| ocr_table.service.nodePort | int | `null` (allocated by Kubernetes) | Port used when type is `NodePort` to expose the service on the given node port. Left empty, Kubernetes allocates one from the configured node-port range, which avoids two releases of this chart colliding on the same hardcoded port. |
-| ocr_table.service.port | int | `80` | Port used by the service. |
-| ocr_table.service.portName | string | `"http"` | Port name used by the service. |
-| ocr_table.service.protocol | string | `"TCP"` | Protocol used by the service. |
-| ocr_table.service.type | string | `"ClusterIP"` | Type of service to create for the app. |
-
-#### ServiceAccount
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.serviceAccount.annotations | object | `{}` | Annotations applied to created service account. |
-| ocr_table.serviceAccount.automountServiceAccountToken | bool | `false` | Should the service account access token be automount in the pod. |
-| ocr_table.serviceAccount.clusterRole.create | bool | `false` | Should the clusterRole be created. |
-| ocr_table.serviceAccount.clusterRole.rules | list | `[]` | ClusterRole rules associated with the service account. |
-| ocr_table.serviceAccount.create | bool | `false` | Create a service account. |
-| ocr_table.serviceAccount.enabled | bool | `false` | Enable the service account. |
-| ocr_table.serviceAccount.name | string | `""` | Service account name. |
-| ocr_table.serviceAccount.role.create | bool | `false` | Should the role be created. |
-| ocr_table.serviceAccount.role.rules | list | `[]` | Role rules associated with the service account. |
-
-#### Strategy
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_table.strategy.rollingUpdate.maxSurge | int | `1` | The maximum number of pods that can be scheduled above the desired number of pods. |
-| ocr_table.strategy.rollingUpdate.maxUnavailable | int | `1` | The maximum number of pods that can be unavailable during the update process. |
-| ocr_table.strategy.type | string | `"RollingUpdate"` | Strategy type used to replace old Pods by new ones, can be `Recreate` or `RollingUpdate`. Only applied when `deploymentType` is "Deployment". |
-
-### OcrVision
-
-#### General
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.affinity | object | `{}` | Affinity used for app pod. |
-| ocr_vision.args | list | `[]` | Ocr_vision container command args. |
-| ocr_vision.automountServiceAccountToken | bool | `false` | Mount the ServiceAccount token into the app pods. Defaults to false so a compromised container holds no API credentials; the API server does not need the token unless the app actually talks to the Kubernetes API. Applied at pod level so it holds even when `serviceAccount.name` points at an SA that automounts. |
-| ocr_vision.command | list | `[]` | Ocr_vision container command. |
-| ocr_vision.containerPort | string | `nil` | Ocr_vision container port number. Set to `null`/`0` (and disable `service`/probes) for components that don't listen on any port (e.g. a queue consumer). |
-| ocr_vision.containerPortName | string | `"http"` | Ocr_vision container port name. |
-| ocr_vision.deploymentType | string | `"Deployment"` | Workload kind to deploy the app as. One of "Deployment", "StatefulSet" or "DaemonSet" (validated at render time - an unknown value fails instead of producing a release with no workload). Use the top-level `jobs` / `cronjobs` maps for one-off or scheduled workloads. Some values only apply to certain kinds: `replicaCount`/`autoscaling` and `strategy` are Deployment-only (`autoscaling` also works on a StatefulSet), `volumeClaims`/`extraVolumeClaims` are StatefulSet-only, and `updateStrategy` covers StatefulSet and DaemonSet. |
-| ocr_vision.dnsConfig | object | `{}` | Pod DNS configuration, merged with `dnsPolicy` by the kubelet. |
-| ocr_vision.dnsPolicy | string | `""` (`ClusterFirstWithHostNet` when `hostNetwork` is true) | Pod DNS policy. Left empty, it defaults to `ClusterFirstWithHostNet` when `hostNetwork` is true (otherwise a hostNetwork pod silently stops resolving cluster DNS) and to the Kubernetes default `ClusterFirst` when it isn't. |
-| ocr_vision.enableServiceLinks | bool | `false` | Inject the legacy `{SVC}_SERVICE_HOST`/`_PORT` environment variables for every Service in the namespace. Defaults to false: the variables are rarely used, leak the namespace's topology into every container, and can collide with the app's own configuration. Set to true only for an app that genuinely reads them. |
-| ocr_vision.env | object | `{}` | Map or array of environment variables to inject into the app container (`valueFrom` supported). |
-| ocr_vision.envCm | object | `{}` | Map of environment variables to inject into a configmap loaded by the app container (`valueFrom` not supported). |
-| ocr_vision.envFrom | list | `[]` | Ocr_vision container env variables loaded from configmap or secret reference. List or map (merged with `global.envFrom` above, global entries first); see `global.envFrom` for both forms. |
-| ocr_vision.envSecret | object | `{}` | Map of environment variables to inject into a secret loaded by the app container (`valueFrom` not supported). Values placed here are stored in plain text in the values file AND in the Helm release secret, so use it for non-sensitive-but-secret-shaped config only. For real credentials prefer referencing a Secret you manage elsewhere via `envFrom`, or have an operator materialise it (see the `VaultStaticSecret` example under `extraObjects`). |
-| ocr_vision.extraContainers | list | `[]` | Extra containers to add to the app pod as sidecars. |
-| ocr_vision.extraPorts | list | `[]` | Ocr_vision extra container ports. |
-| ocr_vision.extraVolumeClaims | list | `[]` | Additional volumeClaims to add, concatenated with `volumeClaims` above at render time. |
-| ocr_vision.extraVolumeMounts | list | `[]` | Additional volumeMounts to add, concatenated with `volumeMounts` above at render time. |
-| ocr_vision.extraVolumes | list | `[]` | Additional volumes to add, concatenated with `volumes` above at render time (e.g. to mount a cert or config from a values override without repeating the chart's own volumes). |
-| ocr_vision.hostAliases | list | `[]` | Host aliases that will be injected at pod-level into /etc/hosts. |
-| ocr_vision.hostNetwork | bool | `false` | Share the host network namespace. Container ports then bind directly on the node, so they must not collide with anything else running there. |
-| ocr_vision.hostPID | bool | `false` | Share the host PID namespace (lets the container see and signal host processes). |
-| ocr_vision.imagePullSecrets | list | `[]` | Image credentials configuration. |
-| ocr_vision.initContainers | list | `[]` | Init containers to add to the app pod. |
-| ocr_vision.nodeSelector | object | `{}` | Default node selector for app. |
-| ocr_vision.podAnnotations | object | `{}` | Annotations for the app deployed pods. |
-| ocr_vision.podLabels | object | `{}` | Labels for the app deployed pods. |
-| ocr_vision.podSecurityContext | object | `{"fsGroup":1000,"fsGroupChangePolicy":"OnRootMismatch","runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod-level security context. Defaults to a hardened baseline that satisfies the `restricted` Pod Security Standard. Rendered via `toYaml`, so any `PodSecurityContext` field is accepted. Adjust the UID/GID to whatever your image actually ships with - `runAsNonRoot` makes the kubelet refuse to start a container that would run as root, which is the intended failure mode rather than something to switch off. Set to `null` to omit the block entirely. |
-| ocr_vision.priorityClassName | string | `""` | PriorityClass to schedule the pods with (e.g. `system-node-critical` for a node agent that must not be evicted under pressure). |
-| ocr_vision.replicaCount | int | `1` | The number of application controller pods to run. Ignored when `deploymentType` is "DaemonSet" (one pod per node) or when `autoscaling.enabled` is true. |
-| ocr_vision.revisionHistoryLimit | int | `10` | Revision history limit for the app. |
-| ocr_vision.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"privileged":false,"readOnlyRootFilesystem":true,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000}` | Container-level security context. Defaults to a hardened baseline that satisfies the `restricted` Pod Security Standard: no privilege escalation, no capabilities, immutable root filesystem. Rendered via `toYaml`, so any `SecurityContext` field is accepted. Note `readOnlyRootFilesystem` requires the app to write only to mounted volumes - the default `volumes`/`volumeMounts` below provide an `emptyDir` on /tmp for that reason. Set to `null` to omit the block entirely. |
-| ocr_vision.terminationGracePeriodSeconds | int | `null` (Kubernetes default of 30) | Grace period, in seconds, given to the pod to shut down cleanly before it is killed. |
-| ocr_vision.tolerations | list | `[]` | Default tolerations for app. |
-| ocr_vision.topologySpreadConstraints | list | `[]` | Topology spread constraints used to spread the pods across failure domains. |
-| ocr_vision.updateStrategy | object | `{}` | Update strategy applied when `deploymentType` is "StatefulSet" or "DaemonSet" (ignored for a Deployment, which uses `strategy` above). Rendered verbatim via `toYaml`, so it takes the native `StatefulSetUpdateStrategy`/`DaemonSetUpdateStrategy` shape of the selected kind; left empty, Kubernetes applies its own default (`RollingUpdate` for both). |
-| ocr_vision.volumeClaims | list | `[]` | List of volumeClaims to add, rendered as the StatefulSet's `volumeClaimTemplates`. Requires `deploymentType: "StatefulSet"` - setting it on a Deployment or DaemonSet fails at render time rather than being silently dropped (use `volumes`/`extraVolumes` there instead). |
-| ocr_vision.volumeMounts | list | `[{"mountPath":"/tmp","name":"tmp"}]` | List of mounts to add (normally used with `volumes` or `volumeClaims`). Prefer this for mounts the chart itself always needs; use `extraVolumeMounts` below for anything you add on top, so overriding one doesn't require repeating the other. Defaults to the `/tmp` mount backing the hardened `readOnlyRootFilesystem` default (see `volumes` above). |
-| ocr_vision.volumes | list | `[{"emptyDir":{},"name":"tmp"}]` | List of volumes to add. Prefer this for volumes the chart itself always needs (e.g. security-hardening `emptyDir`s); use `extraVolumes` below for anything you add on top, so overriding one doesn't require repeating the other. Defaults to a `/tmp` `emptyDir`, which is what makes the default `securityContext.readOnlyRootFilesystem: true` usable - drop it only if you also relax that. Helm replaces lists wholesale rather than merging them, so overriding this key means restating the entries you want to keep. |
-
-#### Autoscaling
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.autoscaling.enabled | bool | `false` | Enable Horizontal Pod Autoscaler for the app. |
-| ocr_vision.autoscaling.maxReplicas | int | `3` | Maximum number of replicas for the app. |
-| ocr_vision.autoscaling.minReplicas | int | `1` | Minimum number of replicas for the app. |
-| ocr_vision.autoscaling.targetCPUUtilizationPercentage | int | `80` | Average CPU utilization percentage for the app. |
-| ocr_vision.autoscaling.targetMemoryUtilizationPercentage | int | `80` | Average memory utilization percentage for the app. |
-
-#### GrpcRoute
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.grpcRoute.annotations | object | `{}` | Additional GRPCRoute annotations. |
-| ocr_vision.grpcRoute.enabled | bool | `false` | Enable a GRPCRoute resource for this service. |
-| ocr_vision.grpcRoute.hostnames | list | `[]` | Hostnames for the GRPCRoute to match. |
-| ocr_vision.grpcRoute.labels | object | `{}` | Additional GRPCRoute labels. |
-| ocr_vision.grpcRoute.parentRefs | list | `[]` | Parent references (Gateways) to attach the GRPCRoute to. |
-| ocr_vision.grpcRoute.rules | list | `[]` | Routing rules for the GRPCRoute. |
-
-#### HttpRoute
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.httpRoute.annotations | object | `{}` | Additional HTTPRoute annotations. |
-| ocr_vision.httpRoute.enabled | bool | `false` | Enable an HTTPRoute resource for this service. |
-| ocr_vision.httpRoute.hostnames | list | `[]` | Hostnames for the HTTPRoute to match. |
-| ocr_vision.httpRoute.labels | object | `{}` | Additional HTTPRoute labels. |
-| ocr_vision.httpRoute.parentRefs | list | `[]` | Parent references (Gateways) to attach the HTTPRoute to. |
-| ocr_vision.httpRoute.rules | list | `[]` | Routing rules for the HTTPRoute. |
-
-#### Image
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.image.digest | string | `""` | Image digest (`sha256:...`). When set it takes precedence over `tag`, pinning the exact image content so the same release can never resolve to a different build - preferred over a mutable tag for anything you deploy to production. |
-| ocr_vision.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy for the app. |
-| ocr_vision.image.registry | string | `"ghcr.io"` | Registry to use for the app. |
-| ocr_vision.image.repository | string | `"ia-generative/muffin/worker-ocr-vision"` | Repository to use for the app. |
-| ocr_vision.image.tag | string | `""` | Tag to use for the app. Overrides the image tag whose default is the chart appVersion. |
-
-#### Ingress
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.ingress.annotations | object | `{}` | Additional ingress annotations. |
-| ocr_vision.ingress.className | string | `""` | Defines which ingress controller will implement the resource. |
-| ocr_vision.ingress.enabled | bool | `false` | Whether or not ingress should be enabled. |
-| ocr_vision.ingress.hosts[0].name | string | `"domain.local"` | Name of the host record. |
-| ocr_vision.ingress.hosts[0].paths | list | `[{"backend":{"portNumber":null,"serviceName":""},"path":"/","pathType":"Prefix"}]` | Paths of the host record to manage routing (avoids repeating the same host for multiple paths/backends). |
-| ocr_vision.ingress.hosts[0].paths[0].backend.portNumber | string | `nil` | Port used by the backend service linked to the path (leave null to use the app service port). |
-| ocr_vision.ingress.hosts[0].paths[0].backend.serviceName | string | `""` | Name of the backend service linked to the path (leave empty to use the app service). |
-| ocr_vision.ingress.hosts[0].paths[0].path | string | `"/"` | Path of the host record to manage routing. |
-| ocr_vision.ingress.hosts[0].paths[0].pathType | string | `"Prefix"` | Path type of the host record. |
-| ocr_vision.ingress.labels | object | `{}` | Additional ingress labels. |
-| ocr_vision.ingress.tls | list | `[]` | Enable TLS configuration. |
-
-#### KedaAutoscaler
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.kedaAutoscaler.cooldownPeriod | string | `nil` | Seconds without work before the last replica is stopped (KEDA's own default, 300, when null). |
-| ocr_vision.kedaAutoscaler.enabled | bool | `false` | Scale the app with KEDA on the length of the Redis lists (Celery queues) it reads, instead of the HPA (`autoscaling`, to leave disabled). Needs KEDA in the cluster: renders a ScaledObject and a TriggerAuthentication. |
-| ocr_vision.kedaAutoscaler.listLength | int | `5` | Messages waiting per replica before KEDA adds one. |
-| ocr_vision.kedaAutoscaler.maxReplicaCount | int | `3` | Maximum number of replicas. |
-| ocr_vision.kedaAutoscaler.minReplicaCount | int | `0` | Minimum number of replicas (0 lets the app rest when its queues are empty). |
-| ocr_vision.kedaAutoscaler.pollingInterval | int | `30` | Seconds between two checks of the lists. |
-| ocr_vision.kedaAutoscaler.queues | list | `[]` | Redis lists to watch, KEDA scaling on the busiest. A Celery queue is a list of the same name, and the messages of a lower priority are in a list of their own (`<queue>\x06\x16<priority>`). |
-| ocr_vision.kedaAutoscaler.redis.address | string | `""` | Address of the Redis KEDA polls, `host:port`. Empty: the Service of the redis sub-chart, in the release's namespace. |
-| ocr_vision.kedaAutoscaler.redis.secretKey | string | `"REDIS_PASSWORD"` | Key of that password in the secret. |
-| ocr_vision.kedaAutoscaler.redis.secretRef | string | `"muffin-redis"` | Secret that holds the Redis password, for the TriggerAuthentication (KEDA is not Sentinel-aware and needs it itself). |
-
-#### Metrics
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.metrics.enabled | bool | `false` | Deploy metrics service. |
-| ocr_vision.metrics.service.annotations | object | `{}` | Metrics service annotations. |
-| ocr_vision.metrics.service.labels | object | `{}` | Metrics service labels. |
-| ocr_vision.metrics.service.port | int | `9000` | Metrics service port. |
-| ocr_vision.metrics.service.portName | string | `"metrics"` | Metrics service port name. |
-| ocr_vision.metrics.service.targetPort | int | `9000` | Metrics service target port. |
-| ocr_vision.metrics.service.type | string | `"ClusterIP"` | Type of metrics service to create. |
-| ocr_vision.metrics.serviceMonitor.annotations | object | `{}` | Prometheus ServiceMonitor annotations. |
-| ocr_vision.metrics.serviceMonitor.enabled | bool | `false` | Enable a prometheus ServiceMonitor. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].basicAuth.password | string | `""` | The secret in the service monitor namespace that contains the password for authentication. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].basicAuth.username | string | `""` | The secret in the service monitor namespace that contains the username for authentication. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].bearerTokenSecret.key | string | `""` | Secret key to mount to read bearer token for scraping targets. The secret needs to be in the same namespace as the service monitor and accessible by the Prometheus Operator. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].bearerTokenSecret.name | string | `""` | Secret name to mount to read bearer token for scraping targets. The secret needs to be in the same namespace as the service monitor and accessible by the Prometheus Operator. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].honorLabels | bool | `false` | When true, honorLabels preserves the metric’s labels when they collide with the target’s labels. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].interval | string | `"30s"` | Prometheus ServiceMonitor interval. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].metricRelabelings | list | `[]` | Prometheus MetricRelabelConfigs to apply to samples before ingestion. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].path | string | `"/metrics"` | Path used by the Prometheus ServiceMonitor to scrape metrics. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].relabelings | list | `[]` | Prometheus RelabelConfigs to apply to samples before scraping. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].scheme | string | `""` | Prometheus ServiceMonitor scheme. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].scrapeTimeout | string | `"10s"` | Prometheus ServiceMonitor scrapeTimeout. If empty, Prometheus uses the global scrape timeout unless it is less than the target's scrape interval value in which the latter is used. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].selector | object | `{}` | Prometheus ServiceMonitor selector. |
-| ocr_vision.metrics.serviceMonitor.endpoints[0].tlsConfig | object | `{}` | Prometheus ServiceMonitor tlsConfig. |
-| ocr_vision.metrics.serviceMonitor.labels | object | `{}` | Prometheus ServiceMonitor labels. |
-
-#### NetworkPolicy
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.networkPolicy.annotations | object | `{}` | Annotations to be added to the app NetworkPolicy. |
-| ocr_vision.networkPolicy.create | bool | `false` | Create NetworkPolicy object for the app. The policy always selects this component's pods only (via its selector labels), never the whole namespace. |
-| ocr_vision.networkPolicy.egress | list | `[]` | Egress rules for the NetworkPolicy object. |
-| ocr_vision.networkPolicy.ingress | list | `[]` | Ingress rules for the NetworkPolicy object. |
-| ocr_vision.networkPolicy.labels | object | `{}` | Labels to be added to the app NetworkPolicy. |
-| ocr_vision.networkPolicy.policyTypes | list | `["Ingress"]` | Policy types used in the NetworkPolicy object. |
-
-#### Pdb
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.pdb.annotations | object | `{}` | Annotations to be added to app pdb. |
-| ocr_vision.pdb.enabled | bool | `false` | Deploy a PodDisruptionBudget for the app |
-| ocr_vision.pdb.labels | object | `{}` | Labels to be added to app pdb. |
-| ocr_vision.pdb.maxUnavailable | string | `""` | Number of pods that are unavailable after eviction as number or percentage (eg.: 50%). Has higher precedence over `ocr_vision.pdb.minAvailable`. |
-| ocr_vision.pdb.minAvailable | string | `""` | Number of pods that are available after eviction as number or percentage (eg.: 50%). One of `minAvailable` / `maxUnavailable` must be set when `pdb.enabled` is true - a budget of 0 is the same as having no budget at all, so leaving both empty fails at render time. |
-
-#### Probes
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.probes.livenessProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Ocr_vision container healthcheck (livenessProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
-| ocr_vision.probes.livenessProbe.failureThreshold | int | `3` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
-| ocr_vision.probes.livenessProbe.initialDelaySeconds | int | `30` | Number of seconds after the container has started before probe is initiated. |
-| ocr_vision.probes.livenessProbe.periodSeconds | int | `30` | How often (in seconds) to perform the probe. |
-| ocr_vision.probes.livenessProbe.successThreshold | int | `1` | Minimum consecutive successes for the probe to be considered successful after having failed. |
-| ocr_vision.probes.livenessProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
-| ocr_vision.probes.readinessProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Ocr_vision container healthcheck (readinessProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
-| ocr_vision.probes.readinessProbe.failureThreshold | int | `2` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
-| ocr_vision.probes.readinessProbe.initialDelaySeconds | int | `10` | Number of seconds after the container has started before probe is initiated. |
-| ocr_vision.probes.readinessProbe.periodSeconds | int | `10` | How often (in seconds) to perform the probe. |
-| ocr_vision.probes.readinessProbe.successThreshold | int | `2` | Minimum consecutive successes for the probe to be considered successful after having failed. |
-| ocr_vision.probes.readinessProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
-| ocr_vision.probes.startupProbe.exec | object | `{"command":["celery","-A","app.celery_app","inspect","ping","-d","celery@$(HOSTNAME)"]}` | Ocr_vision container healthcheck (startupProbe is defined using `toYaml` so it is possible to override it completely). Uses `celery inspect ping` since Celery workers don't expose an HTTP endpoint. |
-| ocr_vision.probes.startupProbe.failureThreshold | int | `10` | Minimum consecutive failures for the probe to be considered failed after having succeeded. |
-| ocr_vision.probes.startupProbe.initialDelaySeconds | int | `0` | Number of seconds after the container has started before probe is initiated. |
-| ocr_vision.probes.startupProbe.periodSeconds | int | `10` | How often (in seconds) to perform the probe. |
-| ocr_vision.probes.startupProbe.successThreshold | int | `1` | Minimum consecutive successes for the probe to be considered successful after having failed. |
-| ocr_vision.probes.startupProbe.timeoutSeconds | int | `5` | Number of seconds after which the probe times out. |
-
-#### Resources
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.resources.limits.cpu | string | `"500m"` | CPU limit for the app. |
-| ocr_vision.resources.limits.memory | string | `"2Gi"` | Memory limit for the app. |
-| ocr_vision.resources.requests.cpu | string | `"100m"` | CPU request for the app. |
-| ocr_vision.resources.requests.memory | string | `"256Mi"` | Memory request for the app. |
-
-#### Service
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.service.enabled | bool | `true` | Whether or not to create a Service for the app. Set to `false` for components that don't accept traffic (e.g. a queue consumer with no `containerPort`). |
-| ocr_vision.service.extraPorts | list | `[]` | Extra service ports. |
-| ocr_vision.service.nodePort | int | `null` (allocated by Kubernetes) | Port used when type is `NodePort` to expose the service on the given node port. Left empty, Kubernetes allocates one from the configured node-port range, which avoids two releases of this chart colliding on the same hardcoded port. |
-| ocr_vision.service.port | int | `80` | Port used by the service. |
-| ocr_vision.service.portName | string | `"http"` | Port name used by the service. |
-| ocr_vision.service.protocol | string | `"TCP"` | Protocol used by the service. |
-| ocr_vision.service.type | string | `"ClusterIP"` | Type of service to create for the app. |
-
-#### ServiceAccount
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.serviceAccount.annotations | object | `{}` | Annotations applied to created service account. |
-| ocr_vision.serviceAccount.automountServiceAccountToken | bool | `false` | Should the service account access token be automount in the pod. |
-| ocr_vision.serviceAccount.clusterRole.create | bool | `false` | Should the clusterRole be created. |
-| ocr_vision.serviceAccount.clusterRole.rules | list | `[]` | ClusterRole rules associated with the service account. |
-| ocr_vision.serviceAccount.create | bool | `false` | Create a service account. |
-| ocr_vision.serviceAccount.enabled | bool | `false` | Enable the service account. |
-| ocr_vision.serviceAccount.name | string | `""` | Service account name. |
-| ocr_vision.serviceAccount.role.create | bool | `false` | Should the role be created. |
-| ocr_vision.serviceAccount.role.rules | list | `[]` | Role rules associated with the service account. |
-
-#### Strategy
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| ocr_vision.strategy.rollingUpdate.maxSurge | int | `1` | The maximum number of pods that can be scheduled above the desired number of pods. |
-| ocr_vision.strategy.rollingUpdate.maxUnavailable | int | `1` | The maximum number of pods that can be unavailable during the update process. |
-| ocr_vision.strategy.type | string | `"RollingUpdate"` | Strategy type used to replace old Pods by new ones, can be `Recreate` or `RollingUpdate`. Only applied when `deploymentType` is "Deployment". |
+| maboulangerie.strategy.rollingUpdate.maxSurge | int | `1` | The maximum number of pods that can be scheduled above the desired number of pods. |
+| maboulangerie.strategy.rollingUpdate.maxUnavailable | int | `1` | The maximum number of pods that can be unavailable during the update process. |
+| maboulangerie.strategy.type | string | `"RollingUpdate"` | Strategy type used to replace old Pods by new ones, can be `Recreate` or `RollingUpdate`. Only applied when `deploymentType` is "Deployment". |
 
 ### Searxng
 

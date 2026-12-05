@@ -405,11 +405,6 @@ class BackendClient:
         response.raise_for_status()
         return response.json()
 
-    def get_default_vision_model(self) -> str | None:
-        response = self._client.get("/api/internal/llm/default-vision-model")
-        response.raise_for_status()
-        return response.json()["model"]
-
     def get_default_chat_model(self) -> str | None:
         response = self._client.get("/api/internal/llm/default-chat-model")
         response.raise_for_status()

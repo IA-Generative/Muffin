@@ -11,12 +11,10 @@ from app.core.security.factory import RequestContext
 from app.core.sharing import (
     hash_identifier,
     mask_email,
-    mask_group,
     normalize_email,
-    normalize_group,
 )
 from app.core.tasks import DESCRIBE_COLLECTION_TASK, enqueue_describe_collection
-from app.models.collection import Collection, CollectionVisibility, ShareSubjectType
+from app.models.collection import Collection, CollectionVisibility
 from app.repositories.chunk_repository import ChunkRepository
 from app.repositories.collection_hierarchy_repository import CollectionHierarchyRepository
 from app.repositories.collection_repository import CollectionRepository
@@ -458,12 +456,8 @@ class CollectionService:
         if create.group_id is not None:
             return await self._create_group_share(collection_id, user, create)
 
-        if create.subject_type == ShareSubjectType.USER:
-            normalized = normalize_email(create.identifier)
-            display_hint = mask_email(normalized)
-        else:
-            normalized = normalize_group(create.identifier)
-            display_hint = mask_group(normalized)
+        normalized = normalize_email(create.identifier)
+        display_hint = mask_email(normalized)
 
         try:
             share = await self.repository.create_share(

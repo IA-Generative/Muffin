@@ -58,27 +58,23 @@ def _base(stage: str, content_hash: str) -> dict[str, Any]:
     return {"version": FINGERPRINT_VERSION, "stage": stage, "file": content_hash}
 
 
-def _captions(collection_settings: dict[str, Any] | None) -> dict[str, Any]:
-    """Who describes the images and tables of a scanned page, and which of them (#411): part of what the pages are,
-    since the descriptions are in their text. Nothing when no one does, so that the fingerprints of before stay."""
-    from app.ocr.describe import CaptionConfig
-
-    config = CaptionConfig.of(collection_settings or {})
-    if not config.enabled:
+def _captions() -> dict[str, Any]:
+    """Which images and tables of a scanned page are described, and in which language (#411): part of what the pages
+    are, since the descriptions are in their text. Nothing when nobody describes, so that the fingerprints of before
+    stay. The model is Maboulangerie's (the collection no longer chooses): OCR_PIPELINE_VERSION is raised when it
+    changes."""
+    if not worker_settings.CAPTION_ENABLED:
         return {}
     return {
-        "engine": config.engine,
-        # The vision pod's model is in its image, as the other pods' (OCR_PIPELINE_VERSION is raised when it changes).
-        "model": config.model if config.engine == "openai" else None,
+        "language": worker_settings.MABOULANGERIE_VLM_LANGUAGE,
         "min_pixels": worker_settings.CAPTION_MIN_PIXELS,
         "per_page": worker_settings.CAPTION_MAX_PER_PAGE,
         "per_document": worker_settings.CAPTION_MAX_PER_DOCUMENT,
         "tables": worker_settings.CAPTION_TABLES,
-        "translate": worker_settings.CAPTION_TRANSLATE,
     }
 
 
-def _ocr_pods(collection_settings: dict[str, Any] | None = None) -> dict[str, Any]:
+def _ocr_pods() -> dict[str, Any]:
     """What the OCR pods' reading of a scanned page depends on (#403). The models are in the pods, not here:
     OCR_PIPELINE_VERSION is raised when they change."""
     return {
@@ -89,6 +85,9 @@ def _ocr_pods(collection_settings: dict[str, Any] | None = None) -> dict[str, An
         "min_pixels": worker_settings.OCR_REGION_MIN_PIXELS,
         "max_regions": worker_settings.OCR_MAX_REGIONS_PER_PAGE,
         "tables_as_text": worker_settings.OCR_READ_TABLES_AS_TEXT,
+        # Who reads the text: Maboulangerie, above this score.
+        "reader": "maboulangerie",
+        "reader_min_score": worker_settings.MABOULANGERIE_OCR_MIN_SCORE,
         # The pages carry their layout (#409): an extraction made before has none, and a document extracted now must
         # not be given pages without it.
         "regions": 1,
@@ -96,15 +95,14 @@ def _ocr_pods(collection_settings: dict[str, Any] | None = None) -> dict[str, An
         # setting above says.
         "tables": 1,
         "table_min_score": worker_settings.OCR_TABLE_MIN_SCORE,
-        **({"captions": captions} if (captions := _captions(collection_settings)) else {}),
+        **({"captions": captions} if (captions := _captions()) else {}),
     }
 
 
-def extraction(content_hash: str, collection_settings: dict[str, Any] | None = None) -> str:
+def extraction(content_hash: str) -> str:
     return _digest(
         {
             **_base(EXTRACTION, content_hash),
-            "ocr": worker_settings.OCR_LANGUAGE,
             "parser": _parser_version(),
             # A long PDF is parsed range by range, and what liteparse does across pages (repeated headers
             # and footers) sees one range: another range size can read the pages differently.
@@ -112,16 +110,15 @@ def extraction(content_hash: str, collection_settings: dict[str, Any] | None = N
             # The pages carry their positioned text (#350): an extraction made before has none, and a document
             # extracted now must not be given pages without it.
             "layout": 1,
-            # The scanned pages read by the OCR pods are not the ones Tesseract reads. Only then: the fingerprints
-            # of the default engine stay what they were, and what it extracted is still reused.
-            **({"ocr_pods": _ocr_pods(collection_settings)} if worker_settings.OCR_ENGINE == "layout" else {}),
+            # What Maboulangerie's reading of the scanned pages depends on.
+            "ocr_pods": _ocr_pods(),
         }
     )
 
 
-def _extraction_of(content_hash: str, collection_settings: dict[str, Any] | None = None) -> str:
+def _extraction_of(content_hash: str) -> str:
     # Every later stage starts from the same pages: it depends on how they were extracted.
-    return extraction(content_hash, collection_settings)
+    return extraction(content_hash)
 
 
 def chunks(content_hash: str, collection_settings: dict[str, Any]) -> str:
@@ -129,7 +126,7 @@ def chunks(content_hash: str, collection_settings: dict[str, Any]) -> str:
     return _digest(
         {
             **_base(CHUNKS, content_hash),
-            "extraction": _extraction_of(content_hash, collection_settings),
+            "extraction": _extraction_of(content_hash),
             # The chunks carry where they are in their pages (#353), and a semantic chunk its own pages: chunks
             # made before have neither, and a document chunked now must not be given them.
             "positions": 1,
@@ -195,7 +192,7 @@ def summary(content_hash: str, collection_settings: dict[str, Any], model: str) 
     return _digest(
         {
             **_base(SUMMARY, content_hash),
-            "extraction": _extraction_of(content_hash, collection_settings),
+            "extraction": _extraction_of(content_hash),
             "model": model,
             "instructions": collection_settings["instructions"].get("summary", ""),
             "pages_per_map": windows["summary_pages_per_map"],
@@ -209,7 +206,7 @@ def qa(content_hash: str, collection_settings: dict[str, Any], model: str) -> st
     return _digest(
         {
             **_base(QA, content_hash),
-            "extraction": _extraction_of(content_hash, collection_settings),
+            "extraction": _extraction_of(content_hash),
             "model": model,
             "instructions": collection_settings["instructions"].get("qa", ""),
             "window": windows["qa_window_pages"],
@@ -225,7 +222,7 @@ def entities(content_hash: str, collection_settings: dict[str, Any], model: str)
     return _digest(
         {
             **_base(ENTITIES, content_hash),
-            "extraction": _extraction_of(content_hash, collection_settings),
+            "extraction": _extraction_of(content_hash),
             # The entities carry where they are in the text and the sentence behind each relation (#352): an
             # extraction made before has neither, and a document extracted now must not be given it.
             "positions": 1,

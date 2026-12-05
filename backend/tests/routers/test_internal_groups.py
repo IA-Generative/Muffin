@@ -123,3 +123,93 @@ async def test_a_collection_shared_with_a_copied_group_reaches_its_members(clien
         assert await collections.get_accessible(collection.id, "sub-2", []) is None
         await session.execute(delete(Collection))
         await session.commit()
+
+
+# --- what the copy keeps of the group ---
+
+
+async def _group(group_id) -> Group:
+    async with async_session_factory() as session:
+        return await session.get(Group, group_id)
+
+
+async def test_the_owner_and_everything_the_other_system_had_are_kept(client):
+    data = {"permissions": {"chat": {"file_upload": True}}, "created_at": 1700000000, "user_id": "owui-user-1"}
+    body = (await _put(client, owner_id="kc-owner", external_data=data)).json()
+
+    group = await _group(body["id"])
+    assert (group.owner_id, group.external_data) == ("kc-owner", data)
+
+    # The owner sees the group (it is theirs in the other system) but cannot change it here.
+    app.dependency_overrides[get_current_user] = lambda: RequestContext(
+        user_id="kc-owner", email="", roles=[], is_admin=False
+    )
+    seen = (await client.get(f"/api/groups/{body['id']}")).json()
+    assert (seen["is_owner"], seen["can_manage"]) == (True, False)
+
+
+async def test_a_copied_group_goes_under_its_parent_whichever_is_copied_first(client):
+    child = (await _put(client, "child", name="Finance", parent_external_id="parent")).json()
+    assert (await _group(child["id"])).parent_id is None
+
+    parent = (await _put(client, "parent", name="Direction")).json()
+    assert str((await _group(child["id"])).parent_id) == parent["id"]
+
+    # Copied in the other order, the link is made at once; and it follows when the other system moves the group.
+    other = (await _put(client, "other", name="Autre")).json()
+    await _put(client, "child", name="Finance", parent_external_id="other")
+    assert str((await _group(child["id"])).parent_id) == other["id"]
+    await _put(client, "child", name="Finance")
+    assert (await _group(child["id"])).parent_id is None
+
+
+async def test_groups_that_loop_in_the_other_system_do_not_loop_here(client):
+    a = (await _put(client, "a", parent_external_id="b")).json()
+    b = (await _put(client, "b", parent_external_id="a")).json()
+    parents = {(await _group(a["id"])).parent_id, (await _group(b["id"])).parent_id}
+    assert None in parents
+
+
+async def test_a_member_known_by_email_only_is_invited_and_joins_when_they_sign_in(client):
+    from app.routers.auth import _resolve_pending_shares
+
+    body = (await _put(client, member_ids=["sub-1"], pending_emails=["Julie@Example.com"])).json()
+    assert body["pending_members"] == 1
+    again = (await _put(client, member_ids=["sub-1"], pending_emails=["julie@example.com"])).json()
+    assert (again["members_added"], again["members_removed"]) == (0, 0)
+
+    async with async_session_factory() as session:
+        pending = list(await session.scalars(select(GroupMember).where(GroupMember.status == "pending")))
+        assert [member.display_hint for member in pending] == ["j***@e***.c***"]
+        await _resolve_pending_shares(session, {"user_id": "julie-sub", "email": "julie@example.com", "groups": []})
+    assert await _members(body["id"]) == {"sub-1", "julie-sub"}
+
+
+async def test_an_invitation_gone_from_the_other_system_is_withdrawn(client):
+    body = (await _put(client, pending_emails=["a@example.com", "b@example.com"])).json()
+    await _put(client, pending_emails=["a@example.com"])
+    async with async_session_factory() as session:
+        count = len(list(await session.scalars(select(GroupMember).where(GroupMember.group_id == body["id"]))))
+    assert count == 1
+
+
+async def test_a_member_who_signed_in_stays_while_the_other_system_still_has_their_email(client):
+    from app.routers.auth import _resolve_pending_shares
+
+    body = (await _put(client, member_ids=["sub-1"], pending_emails=["julie@example.com"])).json()
+    async with async_session_factory() as session:
+        await _resolve_pending_shares(session, {"user_id": "julie-sub", "email": "julie@example.com", "groups": []})
+        await session.commit()
+
+    again = (await _put(client, member_ids=["sub-1"], pending_emails=["julie@example.com"])).json()
+
+    # Not removed to be invited a second time.
+    assert (again["members_added"], again["members_removed"]) == (0, 0)
+    assert await _members(body["id"]) == {"sub-1", "julie-sub"}
+    async with async_session_factory() as session:
+        pending = list(await session.scalars(select(GroupMember).where(GroupMember.status == "pending")))
+    assert pending == []
+
+    # Gone from the other system, they are out.
+    await _put(client, member_ids=["sub-1"], pending_emails=[])
+    assert await _members(body["id"]) == {"sub-1"}

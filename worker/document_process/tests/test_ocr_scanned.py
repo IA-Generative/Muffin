@@ -21,7 +21,7 @@ from app.ocr.contracts import (
     TableCell,
     TableStructure,
 )
-from app.ocr.scanned import ReadPage, ScannedPageReader, is_scanned, read_scanned_pages
+from app.ocr.scanned import ReadPage, ScannedPageReader, ScannedPagesNotRead, is_scanned, read_scanned_pages
 from app.task_revocation import TaskRevoked
 
 BOX = Box(x_min=0.1, y_min=0.1, x_max=0.5, y_max=0.2)
@@ -29,7 +29,6 @@ BOX = Box(x_min=0.1, y_min=0.1, x_max=0.5, y_max=0.2)
 
 @pytest.fixture(autouse=True)
 def _layout_engine(monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
     monkeypatch.setattr(settings, "OCR_PAGE_WINDOW", 4)
     monkeypatch.setattr(settings, "OCR_STAGE_TIMEOUT_SECONDS", 100)
     monkeypatch.setattr(settings, "OCR_POLL_SECONDS", 1)
@@ -119,6 +118,20 @@ class FakeResult:
         self.forgotten = True
 
 
+# The text is read by Maboulangerie now: the fake app answers it under a name of its own, through FakeOcr.
+OCR_REGIONS_TASK = "ocr_regions"
+
+
+class FakeOcr:
+    """Stands for Maboulangerie's OCR: sends the page to the fake app, which answers it like the pod did."""
+
+    def __init__(self, app):
+        self._app = app
+
+    def send(self, document_id, number, image_key, regions):
+        return self._app.send_task(OCR_REGIONS_TASK, args=[document_id, number, image_key, regions])
+
+
 class FakeApp:
     def __init__(self, layout=None, text=None, table=None):
         self.layout, self.text, self.table = layout or self._layout, text or self._text, table or self._table
@@ -131,7 +144,7 @@ class FakeApp:
         self.sent.append((name, args))
         handler = {
             routing.LAYOUT_PAGE_TASK: self.layout,
-            routing.OCR_REGIONS_TASK: self.text,
+            OCR_REGIONS_TASK: self.text,
             routing.TABLE_REGIONS_TASK: self.table,
         }[name]
         result = handler(args)
@@ -214,7 +227,9 @@ class Clock:
 
 def _reader(app, storage=None, clock=None):
     clock = clock or Clock()
-    return ScannedPageReader(app=app, storage=storage or FakeStorage(), clock=clock, sleep=clock.sleep)
+    return ScannedPageReader(
+        app=app, storage=storage or FakeStorage(), clock=clock, sleep=clock.sleep, ocr=FakeOcr(app)
+    )
 
 
 def _pages(*numbers):
@@ -237,7 +252,7 @@ def test_a_page_goes_to_the_layout_pod_then_its_regions_to_the_ocr_pod_and_comes
     assert storage.objects == {key: b"png-3"}
     (layout_name, layout_args), (ocr_name, ocr_args) = app.sent
     assert (layout_name, layout_args) == (routing.LAYOUT_PAGE_TASK, ["doc-1", 3, key])
-    assert (ocr_name, ocr_args[:3]) == (routing.OCR_REGIONS_TASK, ["doc-1", 3, key])
+    assert (ocr_name, ocr_args[:3]) == (OCR_REGIONS_TASK, ["doc-1", 3, key])
     # The regions are the layout's, the table among them read as text since nothing reads tables yet.
     assert [region["type"] for region in ocr_args[3]] == ["title", "text", "image", "text"]
     assert all(result.forgotten for result in app.results)
@@ -410,14 +425,6 @@ def _shot(number, width):
     return ScreenshotResult(page_num=number, width=width, height=int(width * 1.414), image_bytes=b"shot-%d" % number)
 
 
-def test_with_the_default_engine_nothing_is_touched(monkeypatch, storage):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "tesseract")
-    result = _result(_parsed(1, stats=_scan_stats()))
-    reader = FakeReader()
-    assert read_scanned_pages("doc-1", b"pdf", result, reader) is result
-    assert reader.asked is None
-
-
 def test_a_file_with_no_scanned_page_is_given_back_as_it_is(storage):
     result = _result(_parsed(1, "du texte natif", stats=_stats()))
     reader = FakeReader()
@@ -453,20 +460,6 @@ def test_a_screenshot_sharp_enough_is_used_and_a_blurry_one_is_rendered_again(mo
     assert reader.asked[2] == {2: b"shot-2", 3: b"rendered-3"}
 
 
-def test_the_pages_that_could_not_be_read_fall_back_on_tesseract(monkeypatch, storage):
-    fallback = MagicMock(return_value=_result(_parsed(3, "lu par Tesseract")))
-    monkeypatch.setattr(parsing, "tesseract_pages", fallback)
-    result = _result(
-        _parsed(2, stats=_scan_stats()), _parsed(3, stats=_scan_stats()), screenshots=[_shot(2, 1654), _shot(3, 1654)]
-    )
-    reader = FakeReader(read={2: _read("lu par les pods")}, failed=[3])
-
-    out = read_scanned_pages("doc-1", b"pdf", result, reader)
-
-    fallback.assert_called_once_with(b"pdf", [3])
-    assert [page.text for page in out.pages] == ["lu par les pods", "lu par Tesseract"]
-
-
 def test_the_pages_images_are_dropped_when_it_is_over_and_when_it_fails(storage):
     result = _result(
         _parsed(2, stats=_scan_stats()), _parsed(5, stats=_scan_stats()), screenshots=[_shot(2, 1654), _shot(5, 1654)]
@@ -488,8 +481,7 @@ def test_a_failure_to_drop_the_images_does_not_fail_the_file(storage):
     assert out.pages[0].text == "a"
 
 
-def test_a_fallback_that_fails_fails_the_file(monkeypatch, storage):
-    monkeypatch.setattr(parsing, "tesseract_pages", MagicMock(side_effect=RuntimeError("tesseract gone")))
+def test_a_page_that_could_not_be_read_fails_the_file(storage):
     result = _result(_parsed(2, stats=_scan_stats()), screenshots=[_shot(2, 1654)])
-    with pytest.raises(RuntimeError, match="tesseract gone"):
+    with pytest.raises(ScannedPagesNotRead, match="2"):
         read_scanned_pages("doc-1", b"pdf", result, FakeReader(failed=[2]))

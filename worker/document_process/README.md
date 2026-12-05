@@ -12,8 +12,8 @@ internes du backend (`app/backend_client.py`), authentifiés par `WORKER_API_KEY
 
 Une chaîne de tâches Celery, chacune enchaînant la suivante (voir `app/tasks.py`) :
 
-1. `process_document` - point d'entrée : parse le fichier (`app/parsing.py`, liteparse + OCR
-   Tesseract pour les pages scannées) ou scrape l'URL (`app/scraping.py`), extrait le texte
+1. `process_document` - point d'entrée : parse le fichier (`app/parsing.py`, liteparse ; les pages
+   scannées sont lues par Maboulangerie) ou scrape l'URL (`app/scraping.py`), extrait le texte
    page par page.
 2. `chunk_document` - découpe le texte en chunks selon la stratégie de la collection
    (`app/chunking.py` : `paragraph`/`fixed`/`semantic`/`llm`), calcule leur embedding, les envoie
@@ -197,20 +197,16 @@ pour une adresse) dit où est un passage : les intervalles de caractères à sur
 
 ## Pages scannées par analyse de layout (#403)
 
-Chantier en cours : lire une page scannée région par région (layout, puis OCR, puis tableaux) au lieu de la confier
-d'un bloc à Tesseract. **Un pod et une image Docker par modèle** : `layout`, `ocr`, `table` et `vision`, chacun avec
-sa queue Celery. Le pod d'extraction garde liteparse et orchestre ; il envoie les tâches des autres par leur nom
-(`app/ocr/routing.py`) sans consommer leurs queues.
-
-Les pods : [`worker/layout`](../layout/README.md) (régions et ordre de lecture, PP-DocLayoutV3) et
-[`worker/ocr`](../ocr/README.md) (texte des régions, PP-OCRv5 mobile) - les modèles sont les exports **ONNX officiels**
-de PaddlePaddle, lancés par ONNX Runtime. Les
-autres pods : [`worker/table`](../table/README.md) (tableaux) et [`worker/vision`](../vision/README.md) (descriptions,
-Florence-2 base).
+Lire une page scannée région par région (layout, puis OCR, puis tableaux) au lieu de la confier d'un bloc à un OCR local (il n'y en a plus).
+**Le layout, les tableaux et le texte viennent de Maboulangerie** : le pod d'extraction garde liteparse et orchestre, il
+envoie le layout et les tableaux par des tâches Celery (`app/ocr/routing.py`) que le worker léger
+[`worker/maboulangerie`](../maboulangerie/README.md) confie à Maboulangerie, et il envoie lui-même le texte à son
+service OCR. Les descriptions des images partent aussi à Maboulangerie (service `Vlm`) : il n'y a plus de pod avec un modèle côté Muffin.
+Le pod d'extraction ne consomme aucune de ces queues.
 
 ## L'orchestration (#408)
 
-Avec `OCR_ENGINE=layout` (défaut : `tesseract`, rien ne change), liteparse parse le fichier **sans OCR** et dit, page par
+Liteparse parse le fichier **sans OCR** et dit, page par
 page (`include_complexity`), si elle a besoin d'un OCR. `app/ocr/scanned.py` (`read_scanned_pages`, appelé par
 `process_document` et par `parse_page_range` juste après le parsing) envoie ces pages aux pods :
 
@@ -219,10 +215,15 @@ page (`include_complexity`), si elle a besoin d'un OCR. `app/ocr/scanned.py` (`r
   titre à peu de texte) ; une page blanche n'est pas envoyée.
 - **L'image** de la page à `OCR_PAGE_DPI` : la capture que liteparse a déjà faite si elle est assez nette, sinon la page
   est rendue à nouveau. Elle passe par S3 (`ocr-pages/{document}/page-{n}.png`).
-- **L'enchaînement** : `layout_page`, puis `ocr_regions` avec les régions du layout, `OCR_PAGE_WINDOW` pages à la fois. La
+- **L'enchaînement** : `layout_page`, puis le texte des régions avec leur layout (envoyé à Maboulangerie), `OCR_PAGE_WINDOW` pages à la fois. La
   tâche **attend en interrogeant l'état des résultats** (pas de `get()` bloquant) ; entre deux interrogations elle regarde si
   elle a été révoquée (#326) et, si oui, révoque ce qu'elle a envoyé. Son emplacement dans le pod d'extraction est occupé
   pendant ce temps.
+- **Le lecteur du texte** : la page entière est lue par la tâche OCR de Maboulangerie (`app/ocr/maboulangerie.py`, client de `maboulangerie-sdk`, réglages
+  `MABOULANGERIE_*`) : elle rend des boîtes de texte relatives à l'image, que l'on rattache à la plus petite région de
+  texte du layout qui les contient ; celles qui tombent dans une région qui n'est pas du texte sont écartées, comme le pod
+  les masque. Elle ne rend pas les mots, seulement les lignes. Maboulangerie ne peut pas annuler une tâche : une page
+  révoquée la laisse finir. **Pas de repli sur Tesseract** : une page que Maboulangerie ne lit pas (injoignable, tâche en échec, trop lente) fait échouer l'extraction du fichier avec `ScannedPagesNotRead`, qui se rejoue ; une page vraiment vide (aucune région, aucun texte lu) est gardée sans texte.
 - **Le markdown** (`app/ocr/assemble.py`) : titres (`#` pour le titre du document, `##` pour une section), paragraphes,
   listes ; ni image, ni formule, ni sigle, ni en-tête, ni pied de page, ni numéro. Les lignes sont des `TextItem` de
   liteparse, dans l'ordre du markdown, donc `build_text_boxes` les y retrouve toutes (`char_start`/`char_end`) et le
@@ -244,20 +245,18 @@ page (`include_complexity`), si elle a besoin d'un OCR. `app/ocr/scanned.py` (`r
 - **Les descriptions** (#411) : les images (au-dessus de `CAPTION_MIN_PIXELS`, les `CAPTION_MAX_PER_PAGE` plus grandes
   d'une page, `CAPTION_MAX_PER_DOCUMENT` par tâche d'extraction) et les tableaux lus comme des tableaux sont décrits **avant
   que la page soit écrite** (pas de rattrapage : la page est écrite une fois, avec). C'est l'étape `describe` du lecteur
-  (`app/ocr/scanned.py`, `app/ocr/describe.py`), après la lecture du texte et des tableaux. Le **moteur est celui de la
-  collection** : `local` envoie les régions au pod [`vision`](../vision/README.md) (Florence-2, en anglais : traduit en
-  français par le modèle de chat du pipeline), `openai` envoie les mêmes régions au même pod avec le `model` du hub choisi par la
-  collection (sinon le premier qui lit les images) : le pod les montre à ce modèle par le proxy LLM du backend, qui
-  enregistre la consommation. Dans le
+  (`app/ocr/scanned.py`, `app/ocr/describe.py`), après la lecture du texte et des tableaux. Les régions partent au service
+  `Vlm` de Maboulangerie (tâche `image`, `app/ocr/maboulangerie.py`), qui les décrit en français (`MABOULANGERIE_VLM_LANGUAGE`)
+  avec **son** modèle : le réglage `caption_engine` / `caption_model` de la collection n'a plus d'effet. Dans le
   markdown : un bloc `[Image : <description>]` à la place de l'image dans l'ordre de lecture, et la description au bout du
   marqueur d'un tableau (`[Tableau … — 12 lignes — <description>]`). Elle est aussi gardée dans `caption` du registre des
-  régions, avec le modèle dans `caption_model`. Le moteur et le modèle sont dans l'empreinte de l'extraction : un fichier
-  déjà extrait n'est pas redécrit quand on change de moteur. **Une description qui échoue ne fait jamais échouer la page** :
-  pod arrêté, réponse inattendue, `CAPTION_STAGE_TIMEOUT_SECONDS` dépassé, aucun modèle du hub qui lit les images - la page
-  est gardée sans elle. Sans pod déployé (`VISION_POD_ENABLED=false`, le défaut du code), rien n'est décrit, quel que soit le moteur.
-- **Le repli** : une page que les pods ne lisent pas (pod arrêté ou en erreur, réponse inattendue, aucune région, rien de
-  lu, `OCR_STAGE_TIMEOUT_SECONDS` dépassé) retombe sur liteparse + Tesseract pour cette page seulement ; c'est dans les
-  logs de la tâche (niveau `WARNING`) et le fichier continue. Il échoue seulement si ce repli échoue aussi.
+  régions, avec le modèle dans `caption_model`. L'empreinte de l'extraction compte la langue et les plafonds. **Une
+  description qui échoue ne fait jamais échouer la page** : service injoignable, réponse inattendue,
+  `CAPTION_STAGE_TIMEOUT_SECONDS` dépassé - la page est gardée sans elle (c'est le seul cas où quelque chose manque sans
+  que le fichier échoue). Avec `CAPTION_ENABLED=false` (le défaut du code), rien n'est décrit.
+- **Pas de repli** : une page que Maboulangerie ne lit pas (service injoignable ou en erreur, réponse inattendue,
+  `OCR_STAGE_TIMEOUT_SECONDS` dépassé) fait échouer l'extraction du fichier (`ScannedPagesNotRead`), qui se rejoue ; c'est
+  dans les logs de la tâche (niveau `WARNING`). Une page vraiment vide (aucune région, rien de lu) est gardée sans texte.
 - **Le nettoyage** : les images d'une plage sont supprimées de S3 à la fin, quelle que soit l'issue (révocation comprise) ;
   seules les siennes, car les plages d'un long PDF tournent en même temps.
 - **Le layout est gardé en base** (#409) : `read_scanned_pages` garde le `PageLayout` de chaque page lue par les pods et
@@ -265,24 +264,22 @@ page (`include_complexity`), si elle a besoin d'un OCR. `app/ocr/scanned.py` (`r
   leur type, leur score et leur boîte entre 0 et 1 - les en-têtes, pieds de page et numéros aussi : seul le markdown les
   laisse de côté. Le backend les range dans `page_regions` (supprimées avec la page, remplacées quand elle est réécrite,
   copiées quand un autre document la réutilise) et les rend par `GET .../documents/{id}/regions` (filtres `page` et
-  `type`). Une page lue autrement - Tesseract, texte natif - envoie `regions=[]` : c'est ce qui efface le layout d'une
+  `type`). Une page lue autrement - texte natif - envoie `regions=[]` : c'est ce qui efface le layout d'une
   extraction précédente. **Aucun recadrage n'est stocké** : `app/ocr/crop.py` (`crop_region`) découpe une région dans
   l'image de la page à partir de sa boîte, avec une petite marge et un plancher de taille, quand les tableaux (#410) ou la
   vision (#411) en ont besoin.
-- **L'empreinte** (`app/reuse.py`) : avec `layout`, elle compte le moteur, `OCR_PIPELINE_VERSION`, le DPI, les seuils des
-  régions et des pages scannées ; avec `tesseract`, elle est exactement ce qu'elle était.
+- **L'empreinte** (`app/reuse.py`) : elle compte `OCR_PIPELINE_VERSION`, le DPI, les seuils des régions et des pages
+  scannées, le score minimal de l'OCR et les descriptions.
 
-**Activé par défaut là où Muffin est déployé** : `OCR_ENGINE: layout` dans `helm/values/common-values.yaml` et dans
-`docker-compose.yaml` (où les pods `worker-ocr-layout` et `worker-ocr` démarrent avec le reste), alors que le **défaut du
-code reste `tesseract`** - un déploiement qui ne configure rien ne change pas. Le réglage doit être **le même dans les trois
-pods de cette image** (extraction, enrichissement, reconstruction d'index) : le découpage et le résumé tournent dans le pod
+**Il n'y a plus d'autre moteur** : liteparse ne lance jamais d'OCR (ni Tesseract, ni `OCR_ENGINE`), et une instance sans
+`MABOULANGERIE_URL` ne lit pas ses scans. `worker-maboulangerie` démarre avec le reste dans `docker-compose.yaml`. Les
+réglages `OCR_READ_TABLES_AS_TEXT` et `CAPTION_ENABLED` doivent être **les mêmes dans les trois pods de cette image** (extraction, enrichissement, reconstruction d'index) : le découpage et le résumé tournent dans le pod
 d'enrichissement et calculent leur empreinte (#300) à partir de celle de l'extraction ; un pod en désaccord casse la
-réutilisation des résultats d'un même fichier, sans erreur (`tests/test_ocr_engine_deployed.py` le vérifie). Les pods
-`ocr_layout` et `ocr` sont montés par KEDA quand leur queue se remplit. Pour revenir à Tesseract : `OCR_ENGINE: tesseract`
-dans les trois, et les pods n'ont plus rien à faire.
+réutilisation des résultats d'un même fichier, sans erreur (`tests/test_ocr_engine_deployed.py` le vérifie). Le worker
+`maboulangerie` est monté par KEDA quand sa queue se remplit.
 
-Si les pods ne répondent pas (absents, ou KEDA qui monte depuis zéro), une page attend `OCR_STAGE_TIMEOUT_SECONDS` (15 min)
-avant de retomber sur Tesseract : le repli est correct mais lent. Voir les lignes `WARNING` de la tâche.
+Si le worker ne répond pas (absent, ou KEDA qui monte depuis zéro), une page attend `OCR_STAGE_TIMEOUT_SECONDS` (15 min)
+puis le fichier échoue : il n'y a pas de repli. Voir les lignes `WARNING` de la tâche.
 
 Ce que le socle (#405) pose, dans `app/ocr/` :
 
@@ -295,8 +292,7 @@ Ce que le socle (#405) pose, dans `app/ocr/` :
 - `pages.py` : l'image d'une page passe des uns aux autres **par S3** (`ocr-pages/{document}/page-{n}.png`, à part de
   `screenshots/`), jamais par Redis : un message ne porte qu'une clé et de petits JSON. Ces images sont temporaires,
   supprimées à la fin de l'extraction du document (`delete_page_images`).
-- Les réglages `OCR_ENGINE` et suivants (`docs/environment-variables.md`). Avec `OCR_ENGINE=tesseract`, valeur par
-  défaut, le comportement est inchangé.
+- Les réglages `OCR_*` (`docs/environment-variables.md`).
 
 ## Entités : où elles sont dans le texte (#352)
 

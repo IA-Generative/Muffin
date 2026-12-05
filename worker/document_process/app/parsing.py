@@ -16,12 +16,10 @@ def _make_parser(**options) -> LiteParse:
     return LiteParse(
         **{
             "output_format": "json",
-            # With the OCR pods (OCR_ENGINE=layout) liteparse does not run Tesseract itself - app/ocr/scanned.py
-            # sends the pages it says need an OCR to the pods - and says per page whether one is needed.
-            "ocr_enabled": settings.OCR_ENGINE == "tesseract",
-            "include_complexity": settings.OCR_ENGINE == "layout",
-            "ocr_language": settings.OCR_LANGUAGE,
-            "tessdata_path": settings.TESSDATA_PATH,
+            # liteparse runs no OCR itself: it says per page whether one is needed, and app/ocr/scanned.py sends
+            # those pages to Maboulangerie.
+            "ocr_enabled": False,
+            "include_complexity": True,
             "extract_blocks": True,
             "extract_screenshots": True,
             # The words of each line, with their boxes: what frames a passage word by word (#350).
@@ -44,7 +42,7 @@ def _get_parser() -> LiteParse:
 
 def parse_file(data: bytes) -> ParseResult:
     """Extract text, layout blocks (with bbox) and page screenshots from a
-    PDF/Office/image file. French Tesseract OCR by default for scanned pages.
+    PDF/Office/image file. No OCR here: the scanned pages are read by Maboulangerie (app/ocr/scanned.py).
     Raises liteparse's ParseTimeoutError past the deadline."""
     return _get_parser().parse(data)
 
@@ -93,14 +91,5 @@ def render_pages(data: bytes, page_numbers: list[int]) -> dict[int, tuple[bytes,
     )
     try:
         return {s.page_num: (s.image_bytes, s.width, s.height) for s in parser.parse(data).screenshots}
-    finally:
-        parser.close()
-
-
-def tesseract_pages(data: bytes, page_numbers: list[int]) -> ParseResult:
-    """The given pages read by liteparse's own OCR - the page that the OCR pods could not read."""
-    parser = _make_parser(ocr_enabled=True, include_complexity=False, target_pages=_page_list(page_numbers))
-    try:
-        return parser.parse(data)
     finally:
         parser.close()

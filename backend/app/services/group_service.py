@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security.factory import RequestContext
 from app.core.sharing import hash_identifier, mask_email, normalize_email
-from app.models.group import Group, MemberStatus, ResourceSource
+from app.models.group import Group, MemberStatus
 from app.repositories.group_repository import GroupRepository
 from app.schemas.group import GroupCreate, GroupOut, GroupUpdate, MemberAdd, MemberOut
 
@@ -20,6 +20,10 @@ class GroupNotManageableError(Exception):
 
 class GroupReadOnlyError(Exception):
     """A group copied from another system (#453) is changed by the synchronisation only."""
+
+
+class InvalidParentError(Exception):
+    """The parent is a group the caller cannot manage, or one under the group itself: the groups would loop."""
 
 
 class MemberNotFoundError(Exception):
@@ -42,7 +46,7 @@ class GroupService:
     @staticmethod
     def _can_manage(group: Group, user: RequestContext) -> bool:
         """Owner or administrator - and never a copied group, which nobody owns and only the synchronisation edits."""
-        return group.source == ResourceSource.MUFFIN and (user.is_admin or group.owner_id == user.user_id)
+        return not group.is_copy and (user.is_admin or group.owner_id == user.user_id)
 
     def _present(self, group: Group, user: RequestContext, members: int, pending: int) -> GroupOut:
         manageable = self._can_manage(group, user)
@@ -51,18 +55,33 @@ class GroupService:
             name=group.name,
             description=group.description,
             source=group.source,
+            adopted=group.adopted_at is not None,
+            parent_id=group.parent_id,
             is_owner=group.owner_id == user.user_id,
             can_manage=manageable,
             member_count=members,
             pending_count=pending if manageable else 0,
         )
 
+    async def _check_parent(self, parent_id: uuid.UUID, group: Group | None, user: RequestContext) -> None:
+        """The parent must exist and be one the caller manages (a share to it reaches this group's members, so it
+        is not for anyone to hang a group under another's), and must not be the group or sit under it."""
+        parent = await self.groups.get(parent_id)
+        if parent is None or not self._can_manage(parent, user):
+            raise InvalidParentError(str(parent_id))
+        if group is not None and group.id in await self.groups.ancestor_ids(parent_id):
+            raise InvalidParentError(str(parent_id))
+
     async def list_groups(self, user: RequestContext) -> list[GroupOut]:
         rows = await self.groups.list_visible(user.user_id, user.is_admin)
         return [self._present(group, user, members, pending) for group, members, pending in rows]
 
     async def create_group(self, user: RequestContext, data: GroupCreate) -> GroupOut:
-        group = await self.groups.create(user.user_id, data.name.strip(), data.description.strip())
+        if data.parent_id is not None:
+            await self._check_parent(data.parent_id, None, user)
+        group = await self.groups.create(
+            user.user_id, data.name.strip(), data.description.strip(), parent_id=data.parent_id
+        )
         await self.db.commit()
         return self._present(group, user, 0, 0)
 
@@ -77,7 +96,7 @@ class GroupService:
 
     async def _get_manageable(self, group_id: uuid.UUID, user: RequestContext) -> Group:
         group = await self.get_visible(group_id, user)
-        if group.source != ResourceSource.MUFFIN:
+        if group.is_copy:
             raise GroupReadOnlyError(str(group_id))
         if not self._can_manage(group, user):
             raise GroupNotManageableError(str(group_id))
@@ -95,6 +114,10 @@ class GroupService:
             group.name = data.name.strip()
         if data.description is not None:
             group.description = data.description.strip()
+        if "parent_id" in data.model_fields_set:
+            if data.parent_id is not None:
+                await self._check_parent(data.parent_id, group, user)
+            group.parent_id = data.parent_id
         await self.db.commit()
         return await self.get_group(group_id, user)
 

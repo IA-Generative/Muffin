@@ -36,7 +36,7 @@ du nettoyage.
 
 | Projet | Plafond | Fonctions au-dessus de 30 | Pire fonction |
 |---|---:|---:|---|
-| `worker/layout`, `worker/ocr`, `worker/table`, `worker/vision`, `worker/owui_sync` | 30 | 0 | – |
+| `worker/maboulangerie`, `worker/owui_sync` | 30 | 0 | – |
 | `worker/document_edit` | 35 | 1 | `_Editor._body_paragraph_style` (34) |
 | `worker/tabular` | 50 | 1 | `_draw_lines` (49) |
 | `worker/evaluation` | 90 | 3 | `_start_task` (90) |

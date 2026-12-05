@@ -65,6 +65,7 @@ from app.routers.qa_pairs import router as qa_pairs_router
 from app.routers.qa_suggestions import router as qa_suggestions_router
 from app.routers.quality import router as quality_router
 from app.routers.reports import router as reports_router
+from app.routers.roles import router as roles_router
 from app.routers.routines import router as routines_router
 from app.routers.runs import router as runs_router
 from app.routers.tasks import router as tasks_router
@@ -224,6 +225,7 @@ app.include_router(models_router, prefix="/api")
 app.include_router(notifications_router, prefix="/api")
 app.include_router(collections_router, prefix="/api")
 app.include_router(groups_router, prefix="/api")
+app.include_router(roles_router, prefix="/api")
 app.include_router(qa_pairs_router, prefix="/api")
 app.include_router(qa_suggestions_router, prefix="/api")
 app.include_router(collection_imports_router, prefix="/api")

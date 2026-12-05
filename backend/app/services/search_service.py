@@ -3,7 +3,7 @@ import hashlib
 import json
 import uuid
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from loguru import logger
 from openai import AsyncOpenAI
@@ -217,12 +217,19 @@ class SearchService:
         return sorted(((document, scored_ids[document.id]) for document in rows), key=lambda row: row[1], reverse=True)
 
     async def search_points(
-        self, collection_ids: list[uuid.UUID], query: str, limit: int
+        self,
+        collection_ids: list[uuid.UUID],
+        query: str,
+        limit: int,
+        documents: Mapping[uuid.UUID, Sequence[tuple[uuid.UUID, str | None]]] | None = None,
     ) -> list[tuple[uuid.UUID, uuid.UUID, float]]:
         """The best points of these collections for a question, of every kind and with no cascade (#467):
         (point id, collection id, score), best first. A collection copied from Open WebUI is read in its own Qdrant,
         where there are only chunks (#453). One that cannot be searched - a model that fails to embed the query - gives
-        nothing, and the others answer."""
+        nothing, and the others answer.
+
+        `documents` restricts the search to files (#602): collection id -> (document id, id in the other system) of
+        the files to search in it. A collection with none of them is not searched."""
         if _openai_client is None or not collection_ids:
             return []
         models_by_collection = await self.collections.get_embedding_models(collection_ids)
@@ -239,12 +246,18 @@ class SearchService:
             embedding = embeddings[model]
             if embedding is None:
                 continue
+            files = None if documents is None else documents.get(collection_id, ())
+            if files is not None and not files:
+                continue
             if collection_id in copied:
+                # Open WebUI's id of a file is what follows the knowledge base's in the id Muffin copied it under.
+                only = {} if files is None else {"file_ids": [ext.partition("/")[2] for _, ext in files if ext]}
                 found = vector_store.search_external(
-                    vector_store.external_collection_name(copied[collection_id][1]), embedding, limit
+                    vector_store.external_collection_name(copied[collection_id][1]), embedding, limit, **only
                 )
             else:
-                found = vector_store.search_any(collection_id, query, embedding, limit)
+                only = {} if files is None else {"document_ids": [document_id for document_id, _ in files]}
+                found = vector_store.search_any(collection_id, query, embedding, limit, **only)
             hits.extend((point_id, collection_id, score) for point_id, score in found)
         return sorted(hits, key=lambda hit: hit[2], reverse=True)[:limit]
 

@@ -12,12 +12,9 @@ FROM python:3.12-slim AS runtime
 # pip is a build tool: the runtime image never installs anything, and the pip bundled with the base
 # image carries known CVEs. Removed rather than upgraded, so there is nothing left to keep patched.
 RUN python -m pip uninstall -y pip
-# tesseract-ocr-fra: liteparse bundles its own OCR engine, but not language
-# data - this is what makes ocr_language="fra" actually work.
 # libreoffice: liteparse shells out to it to convert docx/xlsx/pptx/odt to a
 # renderable form before parsing.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    tesseract-ocr-fra \
     libreoffice \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --create-home --uid 1000 worker
@@ -31,7 +28,6 @@ ENV HOME=/tmp
 
 USER worker
 ENV PATH="/app/.venv/bin:$PATH"
-ENV TESSDATA_PATH="/usr/share/tesseract-ocr/5/tessdata"
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
   CMD celery -A app.celery_app inspect ping -d celery@$$HOSTNAME || exit 1
 # One image, three pods (#291), each started with its own queues - this default is the extraction

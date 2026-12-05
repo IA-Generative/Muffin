@@ -282,6 +282,15 @@ class CollectionRepository:
         result = await self.db.execute(self._base_query().where(Collection.id == collection_id))
         return result.scalar_one_or_none()
 
+    async def ids_by_external(self, source: str, external_ids: Sequence[str]) -> dict[str, uuid.UUID]:
+        """The collections copied from another system (#453), by their id there: external id -> Muffin's id."""
+        result = await self.db.execute(
+            select(Collection.external_id, Collection.id).where(
+                Collection.source == source, Collection.external_id.in_(external_ids)
+            )
+        )
+        return {external_id: collection_id for external_id, collection_id in result.all()}
+
     async def get_by_ids(self, collection_ids: Sequence[uuid.UUID]) -> Sequence[Collection]:
         """No owner check, same reasoning as get_by_id - bulk variant for resolving a list of
         candidate ids (e.g. a filing suggestion's top-K) into name/description in one query."""
@@ -613,17 +622,4 @@ class CollectionRepository:
                 CollectionShare.invited_identifier_hash == email_hash,
             )
             .values(status=ShareStatus.ACTIVE, subject_id=user_id, invited_identifier_hash=None)
-        )
-
-    async def resolve_pending_group_shares(self, group_hash: str, group_id: str) -> None:
-        """Same as resolve_pending_user_shares, one call per group in the token's `groups`
-        claim (see RequestContext.groups)."""
-        await self.db.execute(
-            update(CollectionShare)
-            .where(
-                CollectionShare.subject_type == ShareSubjectType.GROUP,
-                CollectionShare.status == ShareStatus.PENDING,
-                CollectionShare.invited_identifier_hash == group_hash,
-            )
-            .values(status=ShareStatus.ACTIVE, subject_id=group_id, invited_identifier_hash=None)
         )

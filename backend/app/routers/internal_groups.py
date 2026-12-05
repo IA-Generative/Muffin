@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security.worker_auth import require_worker_api_key
+from app.core.sharing import SharingNotConfiguredError, hash_identifier, mask_email, normalize_email
 from app.db import get_db
 from app.models.group import ResourceSource
 from app.repositories.group_repository import GroupRepository
@@ -29,8 +30,23 @@ def _copied_source(source: ResourceSource) -> ResourceSource:
 async def sync_group(
     source: ResourceSource, external_id: str, body: GroupSyncIn, db: Annotated[AsyncSession, Depends(get_db)]
 ) -> GroupSyncOut:
+    try:
+        pending = {
+            hash_identifier(normalized): mask_email(normalized)
+            for normalized in (normalize_email(email) for email in body.pending_emails)
+        }
+    except SharingNotConfiguredError as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Sharing is not configured") from error
     result = await GroupRepository(db).sync_external(
-        _copied_source(source), external_id, body.name, body.description, body.member_ids
+        _copied_source(source),
+        external_id,
+        body.name,
+        body.description,
+        body.member_ids,
+        owner_id=body.owner_id,
+        parent_external_id=body.parent_external_id,
+        pending=pending,
+        external_data=body.external_data,
     )
     await db.commit()
     return GroupSyncOut(
@@ -38,6 +54,7 @@ async def sync_group(
         created=result.created,
         members_added=result.members_added,
         members_removed=result.members_removed,
+        pending_members=result.pending_members,
     )
 
 

@@ -125,6 +125,12 @@ Lues par le backend. Les valeurs par défaut valent quand un appel ne précise r
 | `MCP_SEARCH_MAX_SUB_QUERIES` / `MCP_SEARCH_MAX_SUB_QUERIES_CEILING` | Sous-questions au plus, par défaut et plafond | `4` / `8` | **backend** |
 | `MCP_SEARCH_MAX_COLLECTIONS` / `MCP_SEARCH_MAX_COLLECTIONS_CEILING` | Collections interrogées par sous-question, par défaut et plafond | `3` / `10` | **backend** |
 | `MCP_SEARCH_LIMIT` / `MCP_SEARCH_LIMIT_CEILING` | Sources renvoyées par sous-question, par défaut et plafond | `5` / `20` | **backend** |
+| `MCP_CONTEXT_MAX_CHARS` | Caractères gardés du contexte de conversation qu'un appel envoie (la fin) | `4000` | **backend** |
+| `MCP_ASK_MODEL` | Modèle de chat qui écrit la réponse de `ask` (vide : celui de `search`) | vide | **backend** |
+| `MCP_ASK_MAX_SOURCES` / `MCP_ASK_MAX_SOURCES_CEILING` | Sources dont `ask` écrit la réponse, par défaut et plafond | `12` / `30` | **backend** |
+| `MCP_LIST_LIMIT` / `MCP_LIST_LIMIT_CEILING` | Éléments renvoyés par `list_collections` et `list_documents`, par défaut et plafond | `50` / `200` | **backend** |
+| `MCP_SUMMARY_PREVIEW_CHARS` | Caractères du résumé d'un document montrés par `list_documents` | `600` | **backend** |
+| `MCP_READ_MAX_CHARS` / `MCP_READ_MAX_CHARS_CEILING` | Texte renvoyé par un appel de `read_document`, par défaut et plafond | `20000` / `50000` | **backend** |
 | `MCP_SUGGEST_LIMIT` / `MCP_SUGGEST_LIMIT_CEILING` | Collections proposées par `suggest_collections`, par défaut et plafond | `5` / `20` | **backend** |
 
 ## Recherche web (SearXNG)
@@ -244,15 +250,25 @@ désactivée par défaut en amont et doit être explicitement activée côté se
 | `IMPORT_QUEUE_NAME` | Queue Celery des imports ZIP (#223), pod `index_rebuild` (#291) - doit correspondre à `DOCUMENT_IMPORT_QUEUE` du backend | `document_import` | **worker/document_process** (`app/config.py`, `app/celery_app.py`) |
 | `REBUILD_QUEUE_NAME` | Queue Celery des reconstructions blue/green d'index (#12), pod `index_rebuild` - doit correspondre à `INDEX_REBUILD_QUEUE` de `backend/app/core/tasks.py` | `index_rebuild` | **worker/document_process** (`app/config.py`, `app/celery_app.py`) |
 | `LEGACY_QUEUE_NAME` | La queue unique d'avant #291, encore vidée par le pod d'extraction pendant une release pour ne rien perdre à la bascule - à retirer ensuite | `document_processing` | **worker/document_process** (`app/config.py`, `Dockerfile`) |
-| `OCR_LANGUAGE` | Code langue Tesseract (ISO 639-2) utilisé pour l'OCR des pages scannées | `fra` | idem (pipeline OCR) |
-| `OCR_ENGINE` | Ce qui lit les pages scannées : `tesseract` (l'OCR de liteparse) ou `layout` (les pods d'OCR par layout, voir `worker/document_process/README.md`, avec Tesseract en repli pour une page qu'ils ne lisent pas). **Défaut du code : `tesseract`** - un déploiement qui ne configure rien ne change pas ; le chart (`helm/values/common-values.yaml`) et le `docker-compose.yaml` le mettent à `layout`. **À régler à l'identique dans les trois pods de `worker/document_process`** (extraction, enrichissement, reconstruction d'index) : le découpage et le résumé tournent dans le pod d'enrichissement et calculent leur empreinte (#300) à partir de celle de l'extraction, qui dépend de ce réglage - un pod en désaccord casse la réutilisation des résultats d'un même fichier, sans erreur | `tesseract` | **worker/document_process** (`app/config.py`, `app/ocr/scanned.py`, `app/reuse.py`) |
-| `LAYOUT_QUEUE_NAME` / `OCR_QUEUE_NAME` / `TABLE_QUEUE_NAME` | Queues Celery des pods d'OCR par layout (détection des régions, lecture du texte, structure des tableaux). Propres au worker : le backend n'y envoie jamais. Le pod d'extraction envoie à ces queues, il ne les consomme pas | `document_layout` / `document_ocr` / `document_table` | **worker/document_process** (`app/config.py`, `app/celery_app.py`, `app/ocr/routing.py`) |
-| `VISION_QUEUE_NAME` | Queue réservée au futur pod `vision` (descriptions des images et des tableaux) | `document_vision` | idem |
-| `OCR_SCANNED_MIN_CHARS` | Une page est lue par les pods d'OCR (`OCR_ENGINE=layout`) quand liteparse dit qu'elle est scannée ou que son texte est illisible, ou qu'elle a moins de ce nombre de caractères natifs **et** des images (une page blanche n'est pas envoyée) | `20` | **worker/document_process** (`app/config.py`, `app/ocr/scanned.py`) |
+| `LAYOUT_QUEUE_NAME` / `TABLE_QUEUE_NAME` | Queues Celery du layout et des tableaux, consommées toutes deux par `worker/maboulangerie`. Propres au worker : le backend n'y envoie jamais. Le pod d'extraction envoie à ces queues, il ne les consomme pas | `document_layout` / `document_table` | **worker/document_process** (`app/config.py`, `app/celery_app.py`, `app/ocr/routing.py`) |
+| `MABOULANGERIE_URL` | URL de l'API de Maboulangerie (`http://maboulangerie-backend:8000`). Requise pour lire une page scannée | *(vide)* | idem |
+| `MABOULANGERIE_CLIENT_API_KEY` | Clé d'API d'un client Maboulangerie (`mbc_…`, créée dans `/api/me/api-keys`) - pas une clé de worker (`mbk_…`). **Secret**. Requise pour lire une page scannée | *(vide)* | idem |
+| `MABOULANGERIE_OCR_SERVICE` | Le service de Maboulangerie qui lit les pages (nom ou id) | `OCR` | idem |
+| `MABOULANGERIE_OCR_TASK` | La tâche de ce service qui lit le texte d'une image entière (`s3_key` en entrée, `bboxes` en sortie) : l'OCR sera un seul service avec une tâche par étape | `ocr` | idem |
+| `MABOULANGERIE_OCR_MIN_SCORE` | Score sous lequel Maboulangerie écarte une boîte de texte (paramètre `threshold` de la tâche). Entre dans l'empreinte avec `OCR_READER` | `0.5` | idem |
+| `MABOULANGERIE_LAYOUT_SERVICE` | Le service de Maboulangerie dont le worker léger appelle la tâche de layout (nom ou id). Les autres réglages `MABOULANGERIE_*` (URL, clé) sont ceux d'`OCR_READER` ci-dessus | `Layout` | **worker/maboulangerie** (`app/config.py`) |
+| `MABOULANGERIE_LAYOUT_TASK` | La tâche de ce service : `s3_key` en entrée, `bboxes` avec `label` en sortie | `layout` | idem |
+| `MABOULANGERIE_TABLE_SERVICE` / `MABOULANGERIE_TABLE_TASK` | Le service de Maboulangerie qui lit les tableaux (queue `document_table`, même worker) et sa tâche : `s3_key` et `bboxes` (les régions `table`) en entrée, `tables` (cellules, spans, texte) en sortie. Le score d'un tableau est reconstruit par le worker (Maboulangerie n'en donne pas) : un tableau avec une ligne vide ou une cellule fusionnée vide est douteux. **Pas de repli** : un tableau non lu fait échouer la tâche | `Tables` / `recognise` | **worker/maboulangerie** (`app/config.py`, `app/tables.py`) |
+| `MABOULANGERIE_TABLE_PADDING` | Pixels ajoutés autour de chaque tableau avant de le lire | `10` | idem |
+| `LAYOUT_TABLE_MIN_SCORE` | Score minimal d'un **tableau**, plus bas que celui des autres régions : un tableau que le modèle ne voit pas n'est lu par personne (ses cellules ne sont pas une région de texte), un faux tableau ne coûte qu'un recadrage. Un tableau dessiné simplement a été trouvé à 0,46 : à régler sur des documents réels | `0.3` | **worker/maboulangerie** (`app/config.py`, `app/layout.py`) |
+| `LAYOUT_DUPLICATE_OVERLAP` | Deux régions dont l'une en recouvre au moins cette part de l'autre sont une seule région vue deux fois : celle au meilleur score reste | `0.9` | **worker/maboulangerie** (`app/config.py`, `app/layout.py`) |
+| `MABOULANGERIE_TASK_TIMEOUT_SECONDS` | Durée maximale d'une tâche de Maboulangerie, attente en file comprise. Passée, la tâche Celery échoue : pas de repli | `300` | idem |
+| `MABOULANGERIE_POLL_SECONDS` | Intervalle auquel le worker regarde l'état de la tâche | `0.5` | idem |
+| `OCR_SCANNED_MIN_CHARS` | Une page est lue par les pods d'OCR quand liteparse dit qu'elle est scannée ou que son texte est illisible, ou qu'elle a moins de ce nombre de caractères natifs **et** des images (une page blanche n'est pas envoyée) | `20` | **worker/document_process** (`app/config.py`, `app/ocr/scanned.py`) |
 | `OCR_PAGE_WINDOW` | Nombre de pages d'un même document entre les mains des pods à la fois (le layout puis le texte d'une page) : la file d'un pod n'en reçoit jamais plus, comme `PARSE_WINDOW` pour les plages | `4` | idem |
-| `OCR_STAGE_TIMEOUT_SECONDS` | Durée maximale d'une étape d'une page (le layout, puis le texte), à partir de son envoi - l'attente dans la file derrière les pages d'autres documents comprise. Au-delà, la tâche envoyée est révoquée et la page retombe sur l'OCR de liteparse (Tesseract) | `900` | idem |
+| `OCR_STAGE_TIMEOUT_SECONDS` | Durée maximale d'une étape d'une page (le layout, puis le texte), à partir de son envoi - l'attente dans la file derrière les pages d'autres documents comprise. Au-delà, la tâche envoyée est révoquée et le fichier échoue (pas de repli) | `900` | idem |
 | `OCR_POLL_SECONDS` | Intervalle auquel la tâche d'extraction regarde les résultats des pods (et si elle a été révoquée, #326) | `0.5` | idem |
-| `OCR_PIPELINE_VERSION` | Fait partie de l'empreinte de l'extraction (#300) : à augmenter quand les modèles des pods changent (ils sont dans les pods, pas dans ce worker), sinon un fichier extrait avec les anciens serait pris pour extrait avec les nouveaux. N'entre dans l'empreinte que pour `OCR_ENGINE=layout` | `1` | idem (`app/reuse.py`) |
+| `OCR_PIPELINE_VERSION` | Fait partie de l'empreinte de l'extraction (#300) : à augmenter quand les modèles de Maboulangerie changent (ils ne sont pas dans ce worker), sinon un fichier extrait avec les anciens serait pris pour extrait avec les nouveaux | `1` | idem (`app/reuse.py`) |
 | `OCR_READ_TABLES_AS_TEXT` | `true` : les cellules d'un tableau d'une page scannée sont lues comme du texte, une ligne du tableau par ligne du markdown (aucun pod `table` nécessaire). `false` : le pod `table` les lit comme des tableaux (#410) - le markdown de la page ne garde qu'un **marqueur** `[Tableau <document>/p3/t1 — colonnes : A \| B — N lignes]`, et le contenu est gardé en base, que l'agent va lire. **Défaut du code : `true`** ; le chart et le compose le mettent à `false`. Comme `OCR_ENGINE`, **le même dans les trois pods** de `worker/document_process` (il entre dans l'empreinte, #300) | `true` | idem |
 | `OCR_TABLE_MIN_SCORE` | Score minimal d'un tableau lu par le pod `table` pour être tenu pour fiable. En dessous il est gardé quand même, avec `reliable=false` et « structure douteuse » dans son marqueur (un tableau sans bordures lu faux a eu 0,49, les deux bien lus 1,0 et 0,999). Entre dans l'empreinte (#300) | `0.6` | idem |
 | `OCR_PAGE_DPI` | Résolution à laquelle une page est rendue avant d'être confiée aux pods d'OCR | `200` | idem |
@@ -283,7 +299,6 @@ désactivée par défaut en amont et doit être explicitement activée côté se
 | `ZIP_IMPORT_MAX_FILE_BYTES` | Taille maximale d'un fichier du ZIP, en octets ; un fichier plus gros est ignoré et listé dans le récapitulatif. Non défini : pas de limite | aucune | idem |
 | `ZIP_IMPORT_MAX_RATIO` | Taux de compression maximal d'un fichier du ZIP (protection zip bomb, la seule active par défaut : un vrai fichier n'est jamais compressé autant) ; au-delà, le fichier est ignoré | `100` | idem |
 | `ZIP_IMPORT_MAX_DEPTH` | Profondeur maximale de dossiers dans un ZIP ; un fichier plus profond est ignoré. Non défini : pas de limite | aucune | idem |
-| `TESSDATA_PATH` | Chemin vers les fichiers de données Tesseract, si non standard — le `Dockerfile` du worker le fixe au chemin du paquet apt `tesseract-ocr-fra` | `None` | idem |
 
 ## worker/document_process — fichiers tabulaires (#431)
 
@@ -325,54 +340,22 @@ Image à part (`worker-tabular`), sans modèle : DuckDB sur les copies Parquet d
 | `QUERY_WORK_DIR` | Où est fait le dossier privé de chaque requête (le volume inscriptible du pod) | `/tmp` (image) |
 | `SQL_TASK_SOFT_TIME_LIMIT_SECONDS` | Limite souple de la tâche, téléchargement compris | `180` |
 
-## worker/layout, worker/ocr, worker/table et worker/vision — pods d'OCR par layout (#406, #407, #410, #411)
-
-Chacun est une image à part (`worker-ocr-layout`, `worker-ocr`, `worker-ocr-table`, `worker-ocr-vision`) avec ses modèles ONNX officiels de PaddlePaddle embarqués.
-Ils partagent avec le worker d'extraction `REDIS_URL`, `AWS_*`, `STORAGE_*_TIMEOUT_SECONDS`, le nom de leur queue
-(`LAYOUT_QUEUE_NAME` / `OCR_QUEUE_NAME`), `MODELS_DIR`, `OCR_REGION_MIN_SCORE`, `OCR_REGION_MIN_PIXELS`,
-`OCR_MAX_REGIONS_PER_PAGE` (layout) et la limite souple de leur tâche : voir plus haut. Propres aux pods :
-
-| Variable | Définition | Défaut | Utilisée par |
-|---|---|---|---|
-| `LAYOUT_MODEL_NAME` | Dossier du modèle PP-DocLayoutV3 (export ONNX officiel) sous `MODELS_DIR` | `PP-DocLayoutV3_onnx` | **worker/layout** (`app/config.py`, `app/layout.py`) |
-| `LAYOUT_TABLE_MIN_SCORE` | Score minimal d'un **tableau**, plus bas que celui des autres régions : un tableau que le modèle ne voit pas n'est lu par personne (ses cellules ne sont pas une région de texte), un faux tableau ne coûte qu'un recadrage. Un tableau dessiné simplement a été trouvé à 0,46 : à régler sur des documents réels | `0.3` | idem |
-| `LAYOUT_DUPLICATE_OVERLAP` | Deux régions dont l'une en recouvre au moins cette part de l'autre sont une seule région vue deux fois : celle au meilleur score reste | `0.9` | idem |
-| `OCR_DET_MODEL_NAME` / `OCR_REC_MODEL_NAME` | Dossiers, sous `MODELS_DIR`, du détecteur de texte PP-OCRv5 mobile et du reconnaisseur des écritures latines (accents, ligatures, `œ`, `€`, tirets et apostrophes typographiques) | `PP-OCRv5_mobile_det_onnx` / `latin_PP-OCRv5_mobile_rec_onnx` | **worker/ocr** (`app/config.py`, `app/reader.py`) |
-| `OCR_REGION_PADDING_PIXELS` | Pixels ajoutés autour d'une région avant de la lire, pour ne pas couper le bord d'un glyphe | `8` | idem |
-| `OCR_CROP_BORDER_PIXELS` | Bordure blanche autour du recadrage lu : sans elle, le détecteur coupe un recadrage très plat (un titre) en morceaux - « Rapport annuel d'activité » sortait en trois lignes, et en une dès 16 pixels | `32` | idem |
-| `OCR_LINE_MIN_SCORE` | Score minimal d'une ligne lue ; en dessous, elle est écartée. `0` garde toutes les lignes avec leur score, à l'appelant de juger d'une lecture médiocre | `0.0` | idem |
-| `TABLE_MODEL_NAME` | Dossier, sous `MODELS_DIR`, du modèle SLANet_plus (export ONNX officiel) qui lit la structure d'un tableau. Le pod `table` lit aussi le texte des cellules avec les modèles `OCR_DET_MODEL_NAME` / `OCR_REC_MODEL_NAME` du pod `ocr` | `SLANet_plus_onnx` | **worker/table** (`app/config.py`, `app/tables.py`) |
-| `TABLE_CROP_MARGIN_PIXELS` | Pixels de la page gardés autour d'un tableau avant de le lire, pour ne pas perdre une bordure que le layout a coupée de près | `8` | idem |
-| `TABLE_MAX_CELLS` | Au-delà de ce nombre de cellules, un tableau n'est pas lu (un tableur ne se lit pas sur un scan) et la page retombe sur la lecture de secours | `5000` | idem |
-| `TABLE_MAX_PER_PAGE` | Nombre maximal de tableaux lus par page | `20` | idem |
-| `ONNX_INTRA_OP_THREADS` | Threads qu'ONNX Runtime peut utiliser pour une page ou une région (`0` : son choix). À régler sur les CPU du pod divisés par la concurrence du worker | `0` | les deux pods |
-| `VISION_QUEUE_NAME` | Queue du pod vision | `document_vision` | **worker/vision** (`app/config.py`) et le worker d'extraction |
-| `VISION_MODEL_NAME` | Dossier, sous `MODELS_DIR`, de Florence-2 base (poids et code, embarqués dans l'image à une révision figée ; `transformers` est figé, rien n'est téléchargé à l'exécution) | `Florence-2-base` | **worker/vision** (`app/config.py`, `app/florence.py`) |
-| `VISION_TASK` | Tâche de Florence-2 demandée : la description détaillée | `<MORE_DETAILED_CAPTION>` | idem |
-| `VISION_MAX_NEW_TOKENS` / `VISION_NUM_BEAMS` | Longueur maximale d'une description et largeur de la recherche : bornent le temps d'une image | `128` / `3` | idem |
-| `VISION_CROP_MARGIN_PIXELS` | Pixels de la page gardés autour d'une région avant de la décrire | `8` | idem |
-| `VISION_MAX_REGIONS` | Régions décrites par page au plus (garde-fou du pod ; le worker d'extraction plafonne plus bas) | `50` | idem |
-| `TORCH_THREADS` | Threads de PyTorch pour une inférence (`0` : son choix). À régler sur les CPU du pod divisés par la concurrence (`-c`, 1 par défaut : le modèle pèse environ 2 Go par processus) | `0` | idem |
-| `BACKEND_API_URL` / `WORKER_API_KEY` | Le backend, par lequel le pod interroge un modèle du hub qui lit les images (`model` de la tâche autre que Florence-2) : `/api/internal/llm/chat`, la consommation y est enregistrée. Le pod ne porte aucune clé du hub | `http://localhost:8000` / vide | idem (`app/hub.py`) |
-| `HUB_TIMEOUT_SECONDS` / `HUB_MAX_TOKENS` | Délai d'un appel au hub et longueur maximale de sa réponse | `120` / `300` | idem |
-| `VISION_TASK_SOFT_TIME_LIMIT_SECONDS` | Limite souple de la tâche d'une page | `300` | idem |
-
 ## Description des images et des tableaux des pages scannées (#411)
 
-Qui décrit est un réglage **de la collection** (Paramètres → « Description des images ») : `caption_engine` = `local` (le
-pod vision, Florence-2, qui répond en anglais ; la description est traduite en français par le modèle de chat du pipeline)
-ou `openai` (un modèle du hub qui lit les images, `caption_model`, sinon le premier trouvé par `/api/vision-models`). Le
-moteur et le modèle entrent dans l'empreinte de l'extraction (#300) : changer de moteur ne redécrit pas les documents déjà
-extraits (pas de rattrapage) ; les ré-extraire les décrit. Variables du **worker d'extraction** :
+Les images et les tableaux sont décrits par le service `Vlm` de Maboulangerie (tâche `image`), en français, avec **son**
+modèle (`VLM_MODEL`, côté Maboulangerie). Le réglage de la collection (`caption_engine`, `caption_model`, Paramètres →
+« Description des images ») **n'a plus d'effet** : il reste en base et dans l'interface, à retirer dans un autre changement.
+La consommation n'est plus enregistrée par le backend (le modèle n'est plus appelé par son proxy LLM). Variables du
+**worker d'extraction** :
 
 | Variable | Définition | Défaut | Utilisée par |
 |---|---|---|---|
-| `VISION_POD_ENABLED` | Le pod vision est déployé : sans lui, rien n'est décrit, quel que soit le moteur (les deux passent par lui : son modèle, ou un modèle du hub qu'il interroge par le backend). Identique dans les trois pods de l'image, car dans l'empreinte | `false` (chart et compose : `true`) | **worker/document_process** (`app/config.py`, `app/ocr/describe.py`, `app/reuse.py`) |
+| `CAPTION_ENABLED` | Décrire les images et les tableaux avec le service `Vlm` de Maboulangerie. Sans lui, rien n'est décrit. Identique dans les trois pods de l'image, car dans l'empreinte | `false` (chart et compose : `true`) | **worker/document_process** (`app/config.py`, `app/ocr/describe.py`, `app/reuse.py`) |
+| `MABOULANGERIE_VLM_SERVICE` / `MABOULANGERIE_VLM_TASK` / `MABOULANGERIE_VLM_LANGUAGE` | Le service et la tâche qui décrivent une région (`bboxes` sans label en entrée, une `description` par région en sortie), et la langue des descriptions (`language`, en anglais) | `Vlm` / `image` / `French` | idem (`app/ocr/maboulangerie.py`) |
 | `CAPTION_MIN_PIXELS` | Une image n'est décrite que si son petit côté fait au moins ce nombre de pixels de la page | `96` | idem |
 | `CAPTION_MAX_PER_PAGE` | Descriptions par page au plus, les plus grandes régions d'abord | `5` | idem |
 | `CAPTION_MAX_PER_DOCUMENT` | Descriptions par document au plus. Compté par tâche d'extraction : chaque plage de pages d'un long PDF compte pour elle-même | `50` | idem |
 | `CAPTION_TABLES` | Décrire aussi les tableaux lus comme des tableaux (la description va au bout de leur marqueur) | `true` | idem |
-| `CAPTION_TRANSLATE` | Traduire en français les descriptions de Florence-2 (un appel au modèle de chat par page, depuis le worker d'extraction) ; sinon elles restent en anglais | `true` | idem |
 | `CAPTION_MAX_CHARS` | Longueur maximale d'une description dans le texte de la page (coupée à un mot) | `600` | idem |
 | `CAPTION_STAGE_TIMEOUT_SECONDS` | Temps accordé aux descriptions d'une page. Passé ce délai, la page est gardée **sans** elles, sans repasser par la lecture de secours | `300` | idem |
 

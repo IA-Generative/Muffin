@@ -54,6 +54,10 @@ class OwuiUser(_Model):
 
 
 class OwuiGroup(_Model):
+    # Unlike the rest, a group keeps what Open WebUI sends beyond these fields (its permissions, data, dates...): Muffin
+    # stores it whole, so that copying the group loses nothing.
+    model_config = ConfigDict(extra="allow")
+
     id: str
     name: str
     description: str | None = None
@@ -62,6 +66,9 @@ class OwuiGroup(_Model):
 
 
 class OwuiFile(_Model):
+    # Whatever else Open WebUI sends is kept: the synchronisation copies the object whole.
+    model_config = ConfigDict(extra="allow")
+
     id: str
     user_id: str | None = None
     filename: str
@@ -74,6 +81,8 @@ class OwuiFile(_Model):
 
 
 class OwuiKnowledge(_Model):
+    model_config = ConfigDict(extra="allow")
+
     id: str
     user_id: str
     name: str

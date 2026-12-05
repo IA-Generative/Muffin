@@ -70,8 +70,8 @@ administrables (#343) ne sont pas encore rattachés aux assistants.
 
 ![Le partage d'un assistant : visibilité, invitation par email ou groupe, droit utiliser ou modifier](images/assistants-partage.png)
 
-Le même mécanisme que les collections (`docs/collection-sharing.md`) : par email ou groupe Keycloak (invitation hachée, **résolue à la
-connexion** de la personne, sans jamais dire si l'adresse a un compte), ou par un groupe fait dans Muffin (actif tout de suite). Droit
+Le même mécanisme que les collections (`docs/collection-sharing.md`) : par email (invitation hachée, **résolue à la
+connexion** de la personne, sans jamais dire si l'adresse a un compte), ou par un groupe de Muffin (actif tout de suite). Droit
 `read` (utiliser) ou `write` (utiliser et modifier). Retirer un partage retire l'assistant de la liste du destinataire tout de suite ;
 un message en cours de rédaction n'est pas touché.
 

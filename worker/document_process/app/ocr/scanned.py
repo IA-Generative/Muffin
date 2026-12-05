@@ -1,12 +1,12 @@
-"""The scanned pages of a file, read by the OCR pods (OCR_ENGINE=layout) in place of liteparse's own Tesseract.
+"""The scanned pages of a file, read through Maboulangerie.
 
-liteparse parses the file without OCR and says, for each page, whether one is needed. Those pages are sent to the pods
-- their layout (app/ocr/ in worker/layout), then the text of its regions (worker/ocr) - a few at a time, and what comes
-back is assembled into the page's markdown and positioned lines (app/ocr/assemble.py). A page that cannot be read -
-a pod down or slow, a page with no region, one where nothing was read - falls back on liteparse and Tesseract, and the
-file goes on: it fails only if that fails too.
+liteparse parses the file without OCR and says, for each page, whether one is needed. Those pages are sent - their
+layout (worker/maboulangerie), then the text of its regions (Maboulangerie's OCR service) - a few at a time, and what
+comes back is assembled into the page's markdown and positioned lines (app/ocr/assemble.py). There is no fallback: a
+page that cannot be read - a service down or slow, one where nothing was read - fails the file (ScannedPagesNotRead),
+which can be replayed. A page with no region, or no text, is only blank: it is kept without text.
 
-The task that calls this waits for the pods (it polls their results, it does not block on one), looks whether it was
+The task that calls this waits for the answers (it polls their results, it does not block on one), looks whether it was
 revoked between two polls, and revokes what it sent if it was (#326). Each page's temporary image is dropped when the
 pages are read, whichever way it goes (#299: a replay overwrites what a previous run left)."""
 
@@ -24,7 +24,6 @@ from app.ocr import assemble, describe, pages, regions, routing
 from app.ocr.contracts import PageDescriptions, PageLayout, PageTables, PageText, RegionToDescribe, RegionType
 from app.ocr.tables import RenderedTable, render_page
 from app.task_revocation import TaskRevoked, raise_if_revoked
-from app.usage_context import current_usage
 
 # The page's image at least this close to OCR_PAGE_DPI is read as it is, without rendering the page again.
 _DPI_TOLERANCE = 0.95
@@ -41,6 +40,16 @@ def is_scanned(page: Any) -> bool:
         return True
     has_images = stats.full_page_image or stats.has_substantial_images or stats.image_block_count > 0
     return stats.text_length < settings.OCR_SCANNED_MIN_CHARS and has_images
+
+
+class ScannedPagesNotRead(RuntimeError):
+    """Pages that Maboulangerie's OCR service did not read. There is no fallback, so the file fails (and can be
+    replayed) rather than being extracted with another engine."""
+
+
+class _Nothing(str):
+    """Why a page gave no text although nothing went wrong: no region found on it, nothing read in them. A blank scan,
+    not an error."""
 
 
 @dataclass
@@ -86,17 +95,24 @@ class ScannedPageReader:
         storage: Any = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
-        captions: describe.CaptionConfig | None = None,
-        backend: Any = None,
+        ocr: Any = None,
+        vision: Any = None,
     ) -> None:
         if app is None:
             from app.celery_app import celery_app as app
         if storage is None:
             from app.storage import storage
         self._app, self._storage, self._clock, self._sleep = app, storage, clock, sleep
-        # Who describes the images (#411); None: nobody does.
-        self._captions = captions if captions is not None and captions.enabled else None
-        self._backend = backend
+        # Who reads the text of the regions: the object that sends a page to Maboulangerie.
+        if ocr is None:
+            from app.ocr.maboulangerie import MaboulangerieOcr
+
+            ocr = MaboulangerieOcr()
+        self._ocr = ocr
+        # Who describes the images and tables (#411): Maboulangerie's Vlm service, made on the first description.
+        self._vision = vision
+        # The pages of the last read() that failed because there was nothing on them, not because something broke.
+        self.empty: set[int] = set()
         # What is left of the document's cap on descriptions.
         self._budget = settings.CAPTION_MAX_PER_DOCUMENT
 
@@ -105,6 +121,7 @@ class ScannedPageReader:
     ) -> tuple[dict[int, ReadPage], list[int]]:
         """Returns the pages read - page number to what was read - and the numbers of those that were not."""
         waiting = list(scanned)
+        self.empty = set()
         active: dict[int, _Job] = {}
         read: dict[int, ReadPage] = {}
         failed: list[int] = []
@@ -125,6 +142,8 @@ class ScannedPageReader:
                         continue
                     del active[number]
                     if isinstance(outcome, str):
+                        if isinstance(outcome, _Nothing):
+                            self.empty.add(number)
                         logger.warning(f"Page {number} of {document_id} not read by the OCR pods: {outcome}")
                         failed.append(number)
                     else:
@@ -196,7 +215,7 @@ class ScannedPageReader:
         layout = PageLayout.model_validate(job.result.result)
         self._forget(job)
         if not layout.regions:
-            return "no region found on the page"
+            return _Nothing("no region found on the page")
         job.layout = layout
         as_text = settings.OCR_READ_TABLES_AS_TEXT
         regions_for_ocr, table_regions = [], []
@@ -210,11 +229,11 @@ class ScannedPageReader:
             regions_for_ocr.append(region.model_dump(mode="json"))
         number = job.page.page_num
         # The text pod masks the tables it was not asked to read, so the two read their own parts of the page.
-        job.reads = {
-            "ocr": self._app.send_task(
-                routing.OCR_REGIONS_TASK, args=[document_id, number, job.image_key, regions_for_ocr]
-            )
-        }
+        try:
+            job.reads = {"ocr": self._send_ocr(document_id, number, job.image_key, regions_for_ocr)}
+        except Exception as error:
+            # Maboulangerie cannot be reached: the page is not read, and the file fails.
+            return f"the ocr step could not be sent: {error}"
         if table_regions:
             job.reads["table"] = self._app.send_task(
                 routing.TABLE_REGIONS_TASK, args=[document_id, number, job.image_key, table_regions]
@@ -223,6 +242,9 @@ class ScannedPageReader:
         job.result = None
         job.deadline = self._clock() + settings.OCR_STAGE_TIMEOUT_SECONDS
         return None
+
+    def _send_ocr(self, document_id: str, number: int, image_key: str, regions: list[dict]) -> Any:
+        return self._ocr.send(document_id, number, image_key, regions)
 
     def _on_read(self, document_id: str, job: _Job) -> ReadPage | str | None:
         assert job.layout is not None
@@ -244,33 +266,21 @@ class ScannedPageReader:
         return self._finalize(document_id, job, None)
 
     def _to_describe(self, job: _Job) -> list[RegionToDescribe]:
-        if self._captions is None or job.layout is None:
+        if not settings.CAPTION_ENABLED or job.layout is None:
             return []
         selected = describe.select_regions(job.layout, {table.region_order for table in job.rendered}, self._budget)
         self._budget -= len(selected)
         return selected
 
     def _send_descriptions(self, document_id: str, job: _Job) -> None:
-        assert self._captions is not None
-        number = job.page.page_num
+        if self._vision is None:
+            from app.ocr.maboulangerie import MaboulangerieVision
+
+            self._vision = MaboulangerieVision()
         regions_to_send = [region.model_dump(mode="json") for region in job.to_describe]
-        # The pod's own model, or the hub's model the collection chose (the pod asks the hub through the backend).
-        model = self._captions.resolve(self._backend_client())
-        job.reads = {
-            "describe": self._app.send_task(
-                routing.DESCRIBE_REGIONS_TASK,
-                args=[document_id, number, job.image_key, regions_to_send, None, model, current_usage()],
-            )
-        }
+        job.reads = {"describe": self._vision.send(document_id, job.page.page_num, job.image_key, regions_to_send)}
         job.stage = "describe"
         job.deadline = self._clock() + settings.CAPTION_STAGE_TIMEOUT_SECONDS
-
-    def _backend_client(self) -> Any:
-        if self._backend is None:
-            from app.tasks._shared import backend_client
-
-            self._backend = backend_client
-        return self._backend
 
     def _on_described(self, document_id: str, job: _Job) -> ReadPage | str:
         try:
@@ -290,9 +300,6 @@ class ScannedPageReader:
             item for item in (described.descriptions if described else []) if item.id in asked and item.text.strip()
         ]
         texts = [describe.clean(item.text) for item in found]
-        # Florence-2 answers in English; a model of the hub is asked for French.
-        if described is not None and described.model_version.lower().startswith("florence"):
-            texts = [describe.clean(text) for text in describe.translate(texts, self._backend_client())]
         captions = {
             item.id: (text, described.model_version)
             for item, text in zip(found, texts, strict=True)
@@ -308,7 +315,7 @@ class ScannedPageReader:
                 markers[order] = describe.image_block(text)
         markdown, items = assemble.assemble(job.layout, job.text, job.page.width, job.page.height, job.tables, markers)
         if not markdown.strip():
-            return "nothing was read on the page"
+            return _Nothing("nothing was read on the page")
         return ReadPage(markdown, items, job.layout, rendered, captions)
 
     def _revoke(self, job: _Job) -> None:
@@ -351,28 +358,12 @@ def _images_for(data: bytes, scanned: list[Any], result: Any) -> dict[int, bytes
     return images
 
 
-def caption_config(document_id: str) -> describe.CaptionConfig | None:
-    """Who describes this document's images, by its collection's settings (#411). None when they cannot be known: the
-    pages are then read without descriptions."""
-    try:
-        from app.tasks._shared import backend_client
-
-        collection_id = backend_client.get_document(document_id)["collection_id"]
-        return describe.CaptionConfig.of(backend_client.get_collection_settings(collection_id))
-    except Exception as error:
-        logger.warning(f"Could not tell who describes the images of {document_id}, none will be: {error}")
-        return None
-
-
 def read_scanned_pages(document_id: str, data: bytes, result: Any, reader: ScannedPageReader | None = None) -> Any:
     """`result` (a liteparse ParseResult) with its scanned pages read by the OCR pods. Unchanged - and nothing is
-    touched - when OCR_ENGINE is not "layout", or no page needs an OCR."""
-    if settings.OCR_ENGINE != "layout":
-        return result
+    touched - when no page needs an OCR."""
     scanned = [page for page in result.pages if is_scanned(page)]
     if not scanned:
         return result
-    from app import parsing
     from app.storage import storage
 
     numbers = [page.page_num for page in scanned]
@@ -382,7 +373,7 @@ def read_scanned_pages(document_id: str, data: bytes, result: Any, reader: Scann
     started = time.monotonic()
     try:
         images = _images_for(data, scanned, result)
-        reader = reader or ScannedPageReader(storage=storage, captions=caption_config(document_id))
+        reader = reader or ScannedPageReader(storage=storage)
         read, failed = reader.read(document_id, scanned, images)
     finally:
         try:
@@ -395,17 +386,22 @@ def read_scanned_pages(document_id: str, data: bytes, result: Any, reader: Scann
         page = dataclasses.replace(
             next(page for page in scanned if page.page_num == number), text=done.markdown, text_items=done.items
         )
-        # The page's layout (#409), kept by the backend with the page. A page that Tesseract read has none.
+        # The page's layout (#409), kept by the backend with the page.
         page.layout_regions = regions.regions_of(done.layout, done.captions)
         page.layout_tables = [table.payload(done.layout) for table in done.tables]
         replaced[number] = page
+    # No fallback: a page that was only blank is kept without text, one that could not be read fails the file.
+    blank = sorted(set(failed) & getattr(reader, "empty", set()))
+    failed = [number for number in failed if number not in blank]
     if failed:
-        logger.warning(
-            f"{len(failed)} page(s) of {document_id} fall back on liteparse's own OCR: {pages_list(sorted(failed))}"
+        raise ScannedPagesNotRead(
+            f"Maboulangerie's OCR did not read {len(failed)} page(s) of {document_id}: {pages_list(sorted(failed))}"
         )
-        for page in parsing.tesseract_pages(data, failed).pages:
-            replaced[page.page_num] = page
-    logger.info(f"OCR pods: {len(read)} page(s) read, {len(failed)} fell back, in {time.monotonic() - started:.0f} s")
+    for number in blank:
+        page = dataclasses.replace(next(page for page in scanned if page.page_num == number), text="", text_items=[])
+        page.layout_regions, page.layout_tables = [], []
+        replaced[number] = page
+    logger.info(f"OCR: {len(read)} page(s) read, {len(blank)} blank, in {time.monotonic() - started:.0f} s")
     return dataclasses.replace(result, pages=[replaced.get(page.page_num, page) for page in result.pages])
 
 

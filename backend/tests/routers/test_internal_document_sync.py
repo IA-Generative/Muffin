@@ -261,3 +261,15 @@ async def test_the_files_of_a_collection_muffin_took_over_are_not_listed_nor_del
     assert response.status_code == 404
     async with async_session_factory() as session:
         assert await session.get(Document, held) is not None
+
+
+async def test_what_the_other_system_had_of_a_file_is_kept_whole_with_its_dates(client):
+    data = {"id": "file1", "meta": {"size": 12}, "path": "s3://owui-files/id_test.pdf", "hash": "abc"}
+    await _put(client, external_data=data, external_created_at="2023-11-14T22:13:20Z")
+    await _put(client, external_data={**data, "meta": {"size": 13}}, external_created_at="2023-11-14T22:13:20Z")
+
+    async with async_session_factory() as session:
+        document = (await session.scalars(select(Document).where(Document.external_id == FILE))).one()
+    assert document.external_data["meta"] == {"size": 13}
+    assert document.external_created_at == datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC)
+    assert document.external_updated_at is None

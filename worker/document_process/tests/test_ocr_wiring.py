@@ -1,4 +1,4 @@
-"""The OCR pods wired into the extraction: liteparse's options, the fingerprint, the two ways a file is extracted."""
+"""Maboulangerie wired into the extraction: liteparse's options, the fingerprint, the two ways a file is extracted."""
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -35,16 +35,7 @@ def lite(monkeypatch):
     return made
 
 
-def test_by_default_liteparse_runs_tesseract_itself_as_before(lite, monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "tesseract")
-    parsing.parse_file(b"pdf")
-    options = lite[0].options
-    assert options["ocr_enabled"] is True and options["include_complexity"] is False
-    assert options["ocr_language"] == settings.OCR_LANGUAGE and options["extract_screenshots"] is True
-
-
-def test_with_the_ocr_pods_liteparse_does_not_run_an_ocr_and_says_which_pages_need_one(lite, monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
+def test_liteparse_does_not_run_an_ocr_and_says_which_pages_need_one(lite):
     parsing.parse_file(b"pdf")
     options = lite[0].options
     assert options["ocr_enabled"] is False and options["include_complexity"] is True
@@ -69,43 +60,7 @@ def test_pages_are_rendered_at_the_ocr_dpi_and_only_those(lite, monkeypatch):
     lite[0].close.assert_called_once()
 
 
-def test_the_fallback_reads_the_given_pages_with_tesseract_even_with_the_ocr_pods(lite, monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
-    parsing.tesseract_pages(b"pdf", [3, 4, 9])
-    options = lite[0].options
-    assert options["ocr_enabled"] is True and options["target_pages"] == "3-4,9"
-    assert options["include_complexity"] is False
-    lite[0].close.assert_called_once()
-
-
 # --- the fingerprint (#300) ---
-
-
-def _legacy_extraction(content_hash: str) -> str:
-    """The fingerprint as it was before the OCR pods: nothing in it may move for a deployment that does not use them."""
-    return reuse._digest(
-        {
-            "version": reuse.FINGERPRINT_VERSION,
-            "stage": "extraction",
-            "file": content_hash,
-            "ocr": settings.OCR_LANGUAGE,
-            "parser": reuse._parser_version(),
-            "range": settings.PARSE_RANGE_PAGES,
-            "layout": 1,
-        }
-    )
-
-
-def test_with_the_default_engine_the_fingerprint_is_what_it_was(monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "tesseract")
-    assert reuse.extraction(HASH) == _legacy_extraction(HASH)
-
-
-def test_a_file_extracted_by_the_ocr_pods_is_not_the_one_tesseract_extracted(monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "tesseract")
-    tesseract = reuse.extraction(HASH)
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
-    assert reuse.extraction(HASH) != tesseract
 
 
 @pytest.mark.parametrize(
@@ -120,30 +75,10 @@ def test_a_file_extracted_by_the_ocr_pods_is_not_the_one_tesseract_extracted(mon
         ("OCR_READ_TABLES_AS_TEXT", False),
     ],
 )
-def test_what_the_pods_reading_depends_on_changes_the_fingerprint(monkeypatch, name, value):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
+def test_what_the_reading_depends_on_changes_the_fingerprint(monkeypatch, name, value):
     before = reuse.extraction(HASH)
     monkeypatch.setattr(settings, name, value)
     assert reuse.extraction(HASH) != before
-
-
-def test_the_pods_settings_do_not_move_the_default_engines_fingerprint(monkeypatch):
-    monkeypatch.setattr(settings, "OCR_ENGINE", "tesseract")
-    before = reuse.extraction(HASH)
-    monkeypatch.setattr(settings, "OCR_PIPELINE_VERSION", "99")
-    monkeypatch.setattr(settings, "OCR_PAGE_DPI", 400)
-    assert reuse.extraction(HASH) == before
-
-
-def test_every_stage_that_follows_depends_on_the_engine_too(monkeypatch):
-    collection = {
-        "chunking_strategy": "recursive", "chunk_size": 1000, "chunk_overlap": 100,
-        "embedding_model": "m", "instructions": {}, "pipeline_windows": {},
-    }  # fmt: skip
-    monkeypatch.setattr(settings, "OCR_ENGINE", "tesseract")
-    before = reuse.chunks(HASH, collection)
-    monkeypatch.setattr(settings, "OCR_ENGINE", "layout")
-    assert reuse.chunks(HASH, collection) != before
 
 
 # --- the two ways a file is extracted ---
