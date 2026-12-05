@@ -1,5 +1,6 @@
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,8 @@ class GroupSyncResult:
     members_added: int
     members_removed: int
     pending_members: int = 0
+    # The group is Muffin's now: nothing was written.
+    skipped: bool = False
 
 
 class GroupRepository:
@@ -69,6 +72,9 @@ class GroupRepository:
         renamed if it changed, its members exactly `member_ids`, its invitations exactly `pending` (hash of an
         email -> what to show of it), and under the copy of the group it sits in there once that one exists."""
         group = await self._get_external(source, external_id)
+        if group is not None and group.adopted_at is not None:
+            # Muffin took it over (#595): what it holds is its own now, whatever the other system says.
+            return GroupSyncResult(group, False, 0, 0, skipped=True)
         created = group is None
         if group is None:
             group = Group(name=name, description=description, source=source, external_id=external_id)
@@ -173,13 +179,37 @@ class GroupRepository:
 
     async def external_ids(self, source: ResourceSource) -> list[str]:
         result = await self.db.scalars(
-            select(Group.external_id).where(Group.source == source, Group.external_id.is_not(None))
+            select(Group.external_id).where(
+                Group.source == source, Group.external_id.is_not(None), Group.adopted_at.is_(None)
+            )
         )
         return list(result)
 
+    async def adopt(self, group: Group, owner_id: str | None = None) -> bool:
+        """Takes a copied group over: managed here from now on, its members and the shares that point to it as they
+        are. It keeps its owner if the other system gave it one, unless `owner_id` says who owns it. False if it was
+        not a copy waiting to be taken."""
+        if not group.is_copy:
+            return False
+        group.adopted_at = datetime.now(UTC)
+        if owner_id is not None:
+            group.owner_id = owner_id
+        await self.db.flush()
+        return True
+
+    async def copies(self) -> list[Group]:
+        """The groups copied from another system that Muffin has not taken over, by name."""
+        return list(
+            await self.db.scalars(
+                select(Group)
+                .where(Group.source != ResourceSource.MUFFIN, Group.adopted_at.is_(None))
+                .order_by(Group.name)
+            )
+        )
+
     async def delete_external(self, source: ResourceSource, external_id: str) -> bool:
         group = await self._get_external(source, external_id)
-        if group is None:
+        if group is None or group.adopted_at is not None:
             return False
         await self.db.delete(group)
         await self.db.flush()

@@ -1,5 +1,6 @@
 import enum
 import uuid
+from datetime import datetime
 
 from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -44,6 +45,9 @@ class Group(UUIDMixin, TimestampMixin, Base):
     # by copying it, and the id of the group it sits in there: that group may be copied after this one.
     external_data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     external_parent_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    # When Muffin took a copied group over (#595): from then on it is managed here like one made here, and the
+    # synchronisation leaves it alone. `source` and `external_id` stay, as the memory of where it came from.
+    adopted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Keycloak subject of the person who made it and manages it (#455). A group copied from another system is managed
     # by nobody, only the synchronisation changes it: it has an owner only if the other system knew one.
     owner_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
@@ -52,6 +56,11 @@ class Group(UUIDMixin, TimestampMixin, Base):
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("groups.id", ondelete="SET NULL"), index=True, nullable=True
     )
+
+    @property
+    def is_copy(self) -> bool:
+        """Copied from another system and still that system's to write: nobody here manages it."""
+        return self.source != ResourceSource.MUFFIN and self.adopted_at is None
 
 
 class MemberStatus(enum.StrEnum):
