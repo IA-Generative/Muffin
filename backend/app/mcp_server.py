@@ -1,8 +1,9 @@
 """The MCP server (#467): Muffin's search offered to MCP clients, with the Keycloak the REST API uses.
 
-Three tools, all reading only the collections the caller can read - the same as in the chat: `suggest_collections`
-(which collections a question is about), `search` (the sources for a question, by sub-question, no answer) and `ask`
-(the same, then the answer the sources support - or none, #602). All return structured data, with an output schema."""
+Six tools, all reading only the collections the caller can read - the same as in the chat: `suggest_collections`
+(which collections a question is about), `search` (the sources for a question, by sub-question, no answer), `ask`
+(the same, then the answer the sources support - or none) and, to browse (#602), `list_collections`,
+`list_documents` and `read_document`. None writes anything. All return structured data, with an output schema."""
 
 import contextlib
 import uuid
@@ -21,8 +22,16 @@ from app.core.security.factory import AllowAllAccess, RequestContext, TokenVerif
 from app.db import async_session_factory
 from app.models.api_key import SCOPE_SEARCH
 from app.repositories.group_repository import GroupRepository
-from app.schemas.mcp import AskResult, SearchResult, SuggestedCollections
+from app.schemas.mcp import (
+    AskResult,
+    CollectionList,
+    DocumentList,
+    DocumentText,
+    SearchResult,
+    SuggestedCollections,
+)
 from app.services.api_key_service import ApiKeyRateLimitedError, ApiKeyService, InvalidApiKeyError
+from app.services.mcp_browse_service import McpBrowseService
 from app.services.mcp_search_service import McpSearchService
 
 # Who is calling, set by the middleware below for the tools to read: a tool takes only what the client sends.
@@ -33,7 +42,8 @@ mcp = MCPServer(
     instructions=(
         "Search the document collections you can read. `suggest_collections` tells which collections a question is "
         "about; `search` splits a question into sub-questions and returns, for each, the collections searched and "
-        "the best sources, with no answer; `ask` does the same and writes the answer the sources support, or none."
+        "the best sources, with no answer; `ask` does the same and writes the answer the sources support, or none. "
+        "`list_collections`, `list_documents` and `read_document` browse what you can read and read a document."
     ),
 )
 
@@ -154,6 +164,58 @@ async def ask(
             max_collections=max_collections,
             limit=limit,
             max_sources=max_sources,
+        )
+
+
+@mcp.tool()
+async def list_collections(
+    parent_id: Annotated[
+        uuid.UUID | None, Field(description="Only the collections directly in this one. Left out, all you can read")
+    ] = None,
+    limit: Annotated[int | None, Field(description="How many at most (default 50, never over 200)")] = None,
+    offset: Annotated[int | None, Field(description="How many to skip, to read the next ones")] = None,
+) -> CollectionList:
+    """The collections you can read, by name, with where each sits in the tree, its description and how many documents
+    it has."""
+    async with async_session_factory() as db:
+        return await McpBrowseService(db).list_collections(_caller.get(), parent_id, limit, offset)
+
+
+@mcp.tool()
+async def list_documents(
+    collection_id: Annotated[uuid.UUID | None, Field(description="The collection")] = None,
+    external_collection_id: Annotated[
+        str | None, Field(description="The collection, by the id Open WebUI gives its knowledge base")
+    ] = None,
+    limit: Annotated[int | None, Field(description="How many at most (default 50, never over 200)")] = None,
+    offset: Annotated[int | None, Field(description="How many to skip, to read the next ones")] = None,
+) -> DocumentList:
+    """The documents of a collection you can read, oldest first, with their state and the start of their summary."""
+    async with async_session_factory() as db:
+        return await McpBrowseService(db).list_documents(
+            _caller.get(), collection_id, external_collection_id, "owui", limit, offset
+        )
+
+
+@mcp.tool()
+async def read_document(
+    document_id: Annotated[uuid.UUID | None, Field(description="The document")] = None,
+    external_document_id: Annotated[
+        str | None, Field(description="The document, by the id Open WebUI knows it by, `<knowledge base>/<file>`")
+    ] = None,
+    first_page: Annotated[int | None, Field(description="The page to start at (default 1)")] = None,
+    offset: Annotated[
+        int | None, Field(description="Characters of that page to skip, to go on where a call stopped")
+    ] = None,
+    max_chars: Annotated[
+        int | None, Field(description="At most this much text (default 20000, never over 50000)")
+    ] = None,
+) -> DocumentText:
+    """The text of a document you can read, page by page, as much as `max_chars`. When there is more, `next_page` and
+    `next_offset` say where to go on."""
+    async with async_session_factory() as db:
+        return await McpBrowseService(db).read_document(
+            _caller.get(), document_id, external_document_id, "owui", first_page, offset, max_chars
         )
 
 

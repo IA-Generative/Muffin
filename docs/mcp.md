@@ -1,7 +1,7 @@
 # Serveur MCP (#467)
 
 Le backend sert MCP (Model Context Protocol) sur **`/api/mcp/`**, en HTTP « streamable » sans état, avec réponses JSON. Il offre la
-recherche de Muffin à un client MCP (un assistant, un autre agent, Open WebUI) : **`search` renvoie des sources et n'écrit aucune
+recherche de Muffin, et de quoi parcourir ce qu'il lit, à un client MCP (un assistant, un autre agent, Open WebUI) : **`search` renvoie des sources et n'écrit aucune
 réponse ; `ask` renvoie en plus la réponse que ces sources soutiennent, ou aucune** (#602). Rien ne passe par l'agent de
 recherche du chat, le worker ou Celery : c'est le backend qui cherche et qui appelle le modèle.
 
@@ -96,11 +96,31 @@ Cherche comme `search`, puis écrit la réponse **à partir des sources trouvée
   `answer_model`, sinon `MCP_ASK_MODEL`, sinon celui de `search`). Il ne fait pas la boucle de l'agent du chat (couverture,
   replanification, vérification d'ancrage).
 
+### Parcourir : `list_collections`, `list_documents`, `read_document` (#602)
+
+Trois outils en lecture seule, avec la même barrière que la recherche : seulement ce que l'appelant peut lire. Ils servent à choisir
+un fichier avant de le pointer (`document_ids`), puis à le lire en entier quand les passages de `search` ne suffisent pas.
+
+- **`list_collections(parent_id?, limit?, offset?)`** : les collections lisibles, par nom, avec leur chemin (les ancêtres lisibles
+  seulement), leur description, leur `parent_id` (vide si l'appelant ne peut pas lire le parent), leur `source` (`muffin` ou `owui`),
+  leur id dans Open WebUI et leur nombre de documents. Avec `parent_id`, seulement ses enfants directs. `total` donne le nombre en
+  tout ; `limit` vaut `MCP_LIST_LIMIT` par défaut et jamais plus que `MCP_LIST_LIMIT_CEILING`.
+- **`list_documents(collection_id? | external_collection_id?, limit?, offset?)`** : les documents d'une collection, du plus ancien au
+  plus récent, avec type, état (`pending`, `indexing`, `indexed`, `error`), id dans Open WebUI, lien, et le début du résumé
+  (`MCP_SUMMARY_PREVIEW_CHARS` caractères).
+- **`read_document(document_id? | external_document_id?, first_page?, offset?, max_chars?)`** : le texte du document, page par page,
+  au plus `max_chars` caractères (défaut `MCP_READ_MAX_CHARS`, plafond `MCP_READ_MAX_CHARS_CEILING`). S'il y en a plus, `next_page` et
+  `next_offset` disent où continuer : on rappelle avec `first_page = next_page` et `offset = next_offset`. Tous deux à `null` : tout a
+  été lu. Une page plus longue que `max_chars` est donnée en tranches. Un document copié d'Open WebUI n'a qu'**une page**, tout son
+  texte. La réponse donne aussi le résumé, l'état et `total_pages`.
+- Une collection ou un document qui n'existe pas ou que l'appelant ne peut pas lire fait **refuser** l'appel, dans les mêmes termes.
+
 ## Depuis Open WebUI (essayé sur la v0.12.5)
 
 Déclaré comme serveur d'outils de type `mcp` (administration → Outils, ou `POST /api/v1/configs/tool_servers`), avec l'adresse
 `http://backend:8000/api/mcp/` et une authentification « bearer ». Open WebUI liste alors les outils avec leurs paramètres
-(`muffin_suggest_collections`, `muffin_search`, `muffin_ask`).
+(`muffin_suggest_collections`, `muffin_search`, `muffin_ask`, `muffin_list_collections`, `muffin_list_documents`,
+`muffin_read_document`).
 
 Dans son chat, avec les outils activés pour la conversation, le modèle a **enchaîné de lui-même** `suggest_collections` puis `search`
 avec les collections proposées, et a répondu en citant le nom du document et son lien Muffin pour chaque fait.

@@ -101,7 +101,18 @@ async def test_the_tools_are_listed_with_an_output_schema(client):
     response = await client.post("/api/mcp/", headers=HEADERS, json=_call("tools/list"))
 
     tools = {tool["name"]: tool for tool in response.json()["result"]["tools"]}
-    assert set(tools) == {"suggest_collections", "search", "ask"}
+    assert set(tools) == {
+        "suggest_collections",
+        "search",
+        "ask",
+        "list_collections",
+        "list_documents",
+        "read_document",
+    }
+    assert {"parent_id", "limit", "offset"} == set(tools["list_collections"]["inputSchema"]["properties"])
+    assert "collection_id" in tools["list_documents"]["inputSchema"]["properties"]
+    assert {"first_page", "offset", "max_chars"} <= set(tools["read_document"]["inputSchema"]["properties"])
+    assert "pages" in tools["read_document"]["outputSchema"]["properties"]
     assert tools["suggest_collections"]["inputSchema"]["required"] == ["query"]
     assert tools["search"]["inputSchema"]["required"] == ["query"]
     assert set(tools["search"]["inputSchema"]["properties"]) == {
@@ -235,7 +246,14 @@ async def test_a_key_that_may_search_calls_the_tools(client, monkeypatch):
     )
 
     assert response.status_code == 200
-    assert {tool["name"] for tool in response.json()["result"]["tools"]} == {"suggest_collections", "search", "ask"}
+    assert {tool["name"] for tool in response.json()["result"]["tools"]} == {
+        "suggest_collections",
+        "search",
+        "ask",
+        "list_collections",
+        "list_documents",
+        "read_document",
+    }
 
 
 async def test_a_key_made_for_something_else_does_not_call_the_tools(client, monkeypatch):
@@ -282,3 +300,38 @@ async def test_a_key_that_looks_like_one_but_is_not_is_refused_and_not_tried_as_
     )
 
     assert response.status_code == 401
+
+
+async def test_the_browsing_tools_list_and_read_what_the_caller_can_read_and_refuse_the_rest(client):
+    from app.models.document import Document, DocumentPage, DocumentType
+
+    async with async_session_factory() as session:
+        mine = Collection(owner_id="dev-user", name="Congés")
+        mine.settings = CollectionSettings(embedding_model="bge")
+        theirs = Collection(owner_id="someone-else", name="Secret")
+        theirs.settings = CollectionSettings(embedding_model="bge")
+        session.add_all([mine, theirs])
+        await session.flush()
+        document = Document(collection_id=mine.id, name="a.pdf", type=DocumentType.FILE)
+        hidden = Document(collection_id=theirs.id, name="s.pdf", type=DocumentType.FILE)
+        session.add_all([document, hidden])
+        await session.flush()
+        session.add(DocumentPage(document_id=document.id, page_number=1, content="Dix jours"))
+        await session.commit()
+        mine_id, document_id, hidden_id = mine.id, document.id, hidden.id
+
+    async def call(name, arguments):
+        response = await client.post(
+            "/api/mcp/", headers=HEADERS, json=_call("tools/call", {"name": name, "arguments": arguments})
+        )
+        return response.json()["result"]
+
+    listed = await call("list_collections", {})
+    assert [c["name"] for c in listed["structuredContent"]["collections"]] == ["Congés"]
+    documents = await call("list_documents", {"collection_id": str(mine_id)})
+    assert [(d["name"], d["type"], d["status"]) for d in documents["structuredContent"]["documents"]] == [
+        ("a.pdf", "file", "pending")
+    ]
+    read = await call("read_document", {"document_id": str(document_id)})
+    assert read["structuredContent"]["pages"] == [{"page_number": 1, "text": "Dix jours"}]
+    assert (await call("read_document", {"document_id": str(hidden_id)}))["isError"] is True
