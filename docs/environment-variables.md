@@ -128,6 +128,9 @@ Lues par le backend. Les valeurs par défaut valent quand un appel ne précise r
 | `MCP_CONTEXT_MAX_CHARS` | Caractères gardés du contexte de conversation qu'un appel envoie (la fin) | `4000` | **backend** |
 | `MCP_ASK_MODEL` | Modèle de chat qui écrit la réponse de `ask` (vide : celui de `search`) | vide | **backend** |
 | `MCP_ASK_MAX_SOURCES` / `MCP_ASK_MAX_SOURCES_CEILING` | Sources dont `ask` écrit la réponse, par défaut et plafond | `12` / `30` | **backend** |
+| `MCP_LIST_LIMIT` / `MCP_LIST_LIMIT_CEILING` | Éléments renvoyés par `list_collections` et `list_documents`, par défaut et plafond | `50` / `200` | **backend** |
+| `MCP_SUMMARY_PREVIEW_CHARS` | Caractères du résumé d'un document montrés par `list_documents` | `600` | **backend** |
+| `MCP_READ_MAX_CHARS` / `MCP_READ_MAX_CHARS_CEILING` | Texte renvoyé par un appel de `read_document`, par défaut et plafond | `20000` / `50000` | **backend** |
 | `MCP_SUGGEST_LIMIT` / `MCP_SUGGEST_LIMIT_CEILING` | Collections proposées par `suggest_collections`, par défaut et plafond | `5` / `20` | **backend** |
 
 ## Recherche web (SearXNG)

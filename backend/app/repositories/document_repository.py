@@ -136,6 +136,42 @@ class DocumentRepository:
         result = await self.db.execute(select(DocumentTag.tag).where(DocumentTag.document_id == document_id))
         return sorted(result.scalars().all())
 
+    async def list_pages_from(self, document_id: uuid.UUID, first_page: int, limit: int) -> Sequence[DocumentPage]:
+        """The pages of a document from this one on, in order - to read it a few at a time."""
+        result = await self.db.execute(
+            select(DocumentPage)
+            .where(DocumentPage.document_id == document_id, DocumentPage.page_number >= first_page)
+            .order_by(DocumentPage.page_number)
+            .limit(limit)
+        )
+        return result.scalars().all()
+
+    async def list_in_collection(
+        self, collection_id: uuid.UUID, *, limit: int, offset: int
+    ) -> tuple[Sequence[Document], int]:
+        """A slice of the documents of a collection, oldest first, and how many there are in all."""
+        total = await self.db.scalar(
+            select(func.count()).select_from(Document).where(Document.collection_id == collection_id)
+        )
+        result = await self.db.execute(
+            select(Document)
+            .where(Document.collection_id == collection_id)
+            .order_by(Document.created_at, Document.name)
+            .limit(limit)
+            .offset(offset)
+        )
+        return result.scalars().all(), total or 0
+
+    async def counts_by_collection(self, collection_ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, int]:
+        if not collection_ids:
+            return {}
+        result = await self.db.execute(
+            select(Document.collection_id, func.count())
+            .where(Document.collection_id.in_(collection_ids))
+            .group_by(Document.collection_id)
+        )
+        return {collection_id: count for collection_id, count in result.all()}
+
     async def count_pages(self, document_id: uuid.UUID) -> int:
         return (
             await self.db.scalar(
