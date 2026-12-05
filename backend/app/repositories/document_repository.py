@@ -46,6 +46,15 @@ class DocumentRepository:
         result = await self.db.execute(select(Document).where(Document.id.in_(document_ids)))
         return result.scalars().all()
 
+    async def get_by_external_ids(self, source: str, external_ids: Sequence[str]) -> Sequence[Document]:
+        """The files copied from another system (#453), by their id there (`<knowledge base>/<file>`)."""
+        if not external_ids:
+            return []
+        result = await self.db.execute(
+            select(Document).where(Document.source == source, Document.external_id.in_(external_ids))
+        )
+        return result.scalars().all()
+
     async def get_with_collection(self, document_id: uuid.UUID) -> Document | None:
         result = await self.db.execute(
             select(Document).where(Document.id == document_id).options(selectinload(Document.collection))

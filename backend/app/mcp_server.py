@@ -1,8 +1,8 @@
 """The MCP server (#467): Muffin's search offered to MCP clients, with the Keycloak the REST API uses.
 
-Two tools, both reading only the collections the caller can read - the same as in the chat - and writing no answer:
-`suggest_collections` (which collections a question is about) and `search` (the sources for a question, by
-sub-question). Both return structured data, with an output schema."""
+Three tools, all reading only the collections the caller can read - the same as in the chat: `suggest_collections`
+(which collections a question is about), `search` (the sources for a question, by sub-question, no answer) and `ask`
+(the same, then the answer the sources support - or none, #602). All return structured data, with an output schema."""
 
 import contextlib
 import uuid
@@ -21,7 +21,7 @@ from app.core.security.factory import AllowAllAccess, RequestContext, TokenVerif
 from app.db import async_session_factory
 from app.models.api_key import SCOPE_SEARCH
 from app.repositories.group_repository import GroupRepository
-from app.schemas.mcp import SearchResult, SuggestedCollections
+from app.schemas.mcp import AskResult, SearchResult, SuggestedCollections
 from app.services.api_key_service import ApiKeyRateLimitedError, ApiKeyService, InvalidApiKeyError
 from app.services.mcp_search_service import McpSearchService
 
@@ -33,7 +33,7 @@ mcp = MCPServer(
     instructions=(
         "Search the document collections you can read. `suggest_collections` tells which collections a question is "
         "about; `search` splits a question into sub-questions and returns, for each, the collections searched and "
-        "the best sources. Neither writes an answer."
+        "the best sources, with no answer; `ask` does the same and writes the answer the sources support, or none."
     ),
 )
 
@@ -47,6 +47,29 @@ async def suggest_collections(
     can read. No model reads the question: it is compared to the descriptions."""
     async with async_session_factory() as db:
         return await McpSearchService(db).suggest_collections(_caller.get(), query, limit)
+
+
+_CONTEXT = Annotated[
+    str | None,
+    Field(
+        description="A short summary of the conversation so far, when the question only makes sense with it. It "
+        "helps to understand the question and is never searched itself"
+    ),
+]
+_DOCUMENT_IDS = Annotated[
+    list[uuid.UUID] | None,
+    Field(
+        description="Search only in these files. Their collections must be readable and in `collection_ids`, if given"
+    ),
+]
+_EXTERNAL_COLLECTIONS = Annotated[
+    list[str] | None,
+    Field(description="Collections named by the id Open WebUI gives its knowledge base, besides `collection_ids`"),
+]
+_EXTERNAL_DOCUMENTS = Annotated[
+    list[str] | None,
+    Field(description="Files named by the id Open WebUI knows them by, `<knowledge base id>/<file id>`"),
+]
 
 
 @mcp.tool()
@@ -64,13 +87,73 @@ async def search(
         int | None, Field(description="At most this many collections per sub-question (default 3)")
     ] = None,
     limit: Annotated[int | None, Field(description="At most this many sources per sub-question (default 5)")] = None,
+    context: _CONTEXT = None,
+    document_ids: _DOCUMENT_IDS = None,
+    external_collection_ids: _EXTERNAL_COLLECTIONS = None,
+    external_document_ids: _EXTERNAL_DOCUMENTS = None,
 ) -> SearchResult:
     """Splits the question into sub-questions and, for each one, finds the best sources in the collections: passages
     of documents, questions already answered, and document summaries, with their document, page and score. Writes
     no answer."""
     async with async_session_factory() as db:
         return await McpSearchService(db).search(
-            _caller.get(), query, collection_ids, model, max_sub_queries, max_collections, limit
+            _caller.get(),
+            query,
+            collection_ids,
+            model,
+            max_sub_queries,
+            max_collections,
+            limit,
+            context=context,
+            document_ids=document_ids,
+            external_collection_ids=external_collection_ids,
+            external_document_ids=external_document_ids,
+        )
+
+
+@mcp.tool()
+async def ask(
+    query: Annotated[str, Field(description="The question", min_length=1)],
+    context: _CONTEXT = None,
+    collection_ids: Annotated[
+        list[uuid.UUID] | None,
+        Field(description="Search only these collections. Left out, the best ones of all those you can read"),
+    ] = None,
+    document_ids: _DOCUMENT_IDS = None,
+    external_collection_ids: _EXTERNAL_COLLECTIONS = None,
+    external_document_ids: _EXTERNAL_DOCUMENTS = None,
+    model: Annotated[
+        str | None, Field(description="The chat model that splits the question (default: the server's)")
+    ] = None,
+    answer_model: Annotated[
+        str | None, Field(description="The chat model that writes the answer (default: the server's)")
+    ] = None,
+    max_sub_queries: Annotated[int | None, Field(description="At most this many sub-questions (default 4)")] = None,
+    max_collections: Annotated[
+        int | None, Field(description="At most this many collections per sub-question (default 3)")
+    ] = None,
+    limit: Annotated[int | None, Field(description="At most this many sources per sub-question (default 5)")] = None,
+    max_sources: Annotated[
+        int | None, Field(description="At most this many sources to write the answer from (default 12)")
+    ] = None,
+) -> AskResult:
+    """Searches like `search`, then writes the answer from the sources found, and from them alone, pointing to them as
+    [n]. `answer` is null when the sources do not contain it: they are returned all the same."""
+    async with async_session_factory() as db:
+        return await McpSearchService(db).ask(
+            _caller.get(),
+            query,
+            collection_ids=collection_ids,
+            context=context,
+            document_ids=document_ids,
+            external_collection_ids=external_collection_ids,
+            external_document_ids=external_document_ids,
+            model=model,
+            answer_model=answer_model,
+            max_sub_queries=max_sub_queries,
+            max_collections=max_collections,
+            limit=limit,
+            max_sources=max_sources,
         )
 
 

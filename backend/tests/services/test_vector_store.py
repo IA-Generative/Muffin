@@ -592,3 +592,42 @@ def test_the_model_open_webui_writes_is_read_whether_it_is_text_or_already_a_dic
     assert vector_store._config_model({"metadata": {}}) is None
     assert vector_store._config_model(None) is None
     assert vector_store._config_model({"metadata": {"embedding_config": "{'model': 3}"}}) is None
+
+
+def test_a_search_can_be_limited_to_some_documents(qdrant, collection):
+    wanted, other = uuid.uuid4(), uuid.uuid4()
+    mine = uuid.uuid4()
+    vector_store.upsert_chunk_embedding(collection, mine, [1.0, 0.0, 0.0], "mine", "m", wanted)
+    vector_store.upsert_chunk_embedding(collection, uuid.uuid4(), [1.0, 0.0, 0.0], "theirs", "m", other)
+
+    everything = vector_store.search_any(collection, "q", [1.0, 0.0, 0.0], 5)
+    limited = vector_store.search_any(collection, "q", [1.0, 0.0, 0.0], 5, [wanted])
+
+    assert len(everything) == 2
+    assert [point_id for point_id, _ in limited] == [mine]
+    assert vector_store.search_any(collection, "q", [1.0, 0.0, 0.0], 5, []) == []
+
+
+def test_a_collection_of_open_webui_can_be_limited_to_some_of_its_files(qdrant, owui_collection):
+    from qdrant_client import models
+
+    def point(file_id):
+        point_id = uuid.uuid4()
+        qdrant.upsert(
+            owui_collection,
+            [
+                models.PointStruct(
+                    id=str(point_id), vector=[1.0, 0.0, 0.0], payload={"text": "t", "metadata": {"file_id": file_id}}
+                )
+            ],
+            wait=True,
+        )
+        return point_id
+
+    wanted = point("f1")
+    point("f2")
+
+    hits = vector_store.search_external(owui_collection, [1.0, 0.0, 0.0], 5, ["f1"])
+
+    assert [point_id for point_id, _ in hits] == [wanted]
+    assert len(vector_store.search_external(owui_collection, [1.0, 0.0, 0.0], 5)) == 2

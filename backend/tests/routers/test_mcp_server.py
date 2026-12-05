@@ -97,11 +97,11 @@ async def test_a_wrong_token_is_refused(client, monkeypatch):
     assert response.status_code == 401
 
 
-async def test_the_two_tools_are_listed_with_an_output_schema(client):
+async def test_the_tools_are_listed_with_an_output_schema(client):
     response = await client.post("/api/mcp/", headers=HEADERS, json=_call("tools/list"))
 
     tools = {tool["name"]: tool for tool in response.json()["result"]["tools"]}
-    assert set(tools) == {"suggest_collections", "search"}
+    assert set(tools) == {"suggest_collections", "search", "ask"}
     assert tools["suggest_collections"]["inputSchema"]["required"] == ["query"]
     assert tools["search"]["inputSchema"]["required"] == ["query"]
     assert set(tools["search"]["inputSchema"]["properties"]) == {
@@ -111,7 +111,16 @@ async def test_the_two_tools_are_listed_with_an_output_schema(client):
         "max_sub_queries",
         "max_collections",
         "limit",
+        "context",
+        "document_ids",
+        "external_collection_ids",
+        "external_document_ids",
     }
+    assert tools["ask"]["inputSchema"]["required"] == ["query"]
+    assert {"context", "document_ids", "external_collection_ids", "answer_model", "max_sources"} <= set(
+        tools["ask"]["inputSchema"]["properties"]
+    )
+    assert {"answer", "sources"} <= set(tools["ask"]["outputSchema"]["properties"])
     assert "sub_queries" in tools["search"]["outputSchema"]["properties"]
     assert "collections" in tools["suggest_collections"]["outputSchema"]["properties"]
 
@@ -226,7 +235,7 @@ async def test_a_key_that_may_search_calls_the_tools(client, monkeypatch):
     )
 
     assert response.status_code == 200
-    assert {tool["name"] for tool in response.json()["result"]["tools"]} == {"suggest_collections", "search"}
+    assert {tool["name"] for tool in response.json()["result"]["tools"]} == {"suggest_collections", "search", "ask"}
 
 
 async def test_a_key_made_for_something_else_does_not_call_the_tools(client, monkeypatch):

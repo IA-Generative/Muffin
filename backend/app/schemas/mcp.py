@@ -51,3 +51,26 @@ class SearchResult(BaseModel):
     query: str
     model: str | None = Field(description="The model that split the question, None if it was not split")
     sub_queries: list[SubQueryResult]
+
+
+class AskSource(SearchSource):
+    """A source the answer was written from: `number` is what the answer's [n] marks point to."""
+
+    number: int = Field(description="The n of [n] in the answer")
+
+
+class AskSubQuery(BaseModel):
+    text: str = Field(description="The sub-question")
+    collections: list[SuggestedCollection] = Field(description="The collections searched for it")
+
+
+class AskResult(BaseModel):
+    query: str
+    answer: str | None = Field(
+        description="The answer, written from the sources only and pointing to them as [n]; None when they do not "
+        "contain it"
+    )
+    sources: list[AskSource] = Field(description="What the answer was written from, best first: [n] points here")
+    sub_queries: list[AskSubQuery]
+    model: str | None = Field(description="The model that split the question, None if it was not split")
+    answer_model: str | None = Field(description="The model that wrote the answer, None if none was asked")

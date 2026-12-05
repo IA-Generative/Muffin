@@ -1,8 +1,9 @@
 # Serveur MCP (#467)
 
 Le backend sert MCP (Model Context Protocol) sur **`/api/mcp/`**, en HTTP « streamable » sans état, avec réponses JSON. Il offre la
-recherche de Muffin à un client MCP (un assistant, un autre agent, Open WebUI) : **il renvoie des sources et n'écrit aucune
-réponse**. Rien ne passe par l'agent, le worker ou Celery.
+recherche de Muffin à un client MCP (un assistant, un autre agent, Open WebUI) : **`search` renvoie des sources et n'écrit aucune
+réponse ; `ask` renvoie en plus la réponse que ces sources soutiennent, ou aucune** (#602). Rien ne passe par l'agent de
+recherche du chat, le worker ou Celery : c'est le backend qui cherche et qui appelle le modèle.
 
 ## Authentification
 
@@ -15,7 +16,7 @@ n'importe quelle page. Sans jeton valide : `401` avec `WWW-Authenticate: Bearer`
 
 ## Outils
 
-Les deux renvoient des **données structurées** (`structuredContent`, avec un schéma de sortie dans `tools/list`) et leur copie en
+Tous renvoient des **données structurées** (`structuredContent`, avec un schéma de sortie dans `tools/list`) et leur copie en
 texte JSON.
 
 ### `suggest_collections(query, limit?)`
@@ -29,7 +30,7 @@ descriptions des collections lisibles (l'index `collections`). Une collection sa
 
 `path` ne contient que les ancêtres que l'appelant peut lire.
 
-### `search(query, collection_ids?, model?, max_sub_queries?, max_collections?, limit?)`
+### `search(query, collection_ids?, model?, max_sub_queries?, max_collections?, limit?, context?, document_ids?, external_collection_ids?, external_document_ids?)`
 
 1. Un modèle de chat découpe la question en sous-questions (un seul appel, pas de tâches ni de dépendances). Une question qui ne
    demande qu'une chose reste entière. Si l'appel échoue ou ne répond pas une liste, la question entière est l'unique sous-question.
@@ -58,11 +59,48 @@ descriptions des collections lisibles (l'index `collections`). Une collection sa
 - Un appel coûte un appel au modèle de chat (le découpage, enregistré dans la consommation, `step = mcp_split`) et des embeddings
   (un par modèle d'embedding des collections interrogées, par sous-question).
 
+### Restreindre la recherche, et le contexte (#602)
+
+Ces paramètres valent pour `search` et `ask`.
+
+- **`context`** : un court résumé de la conversation, quand la question n'a de sens qu'avec lui (« et pour 2023 ? »). Il sert au
+  découpage en sous-questions - un appel au modèle est alors fait même pour une seule sous-question, pour qu'elle se suffise - et à
+  la rédaction de `ask`. **Il n'est jamais cherché tel quel.** Seule sa fin est gardée, `MCP_CONTEXT_MAX_CHARS` caractères.
+- **`collection_ids`**, **`document_ids`** : on ne cherche que dans ces collections, ou que dans ces fichiers. Sans l'un ni l'autre,
+  dans toutes les collections lisibles (les meilleures par sous-question). Avec des fichiers, on ne cherche que dans eux, jamais dans le
+  reste de leur collection.
+- **`external_collection_ids`**, **`external_document_ids`** : les mêmes, désignés par l'identifiant qu'Open WebUI leur donne
+  (`<id de la base>` et `<id de la base>/<id du fichier>`), car Open WebUI ne connaît pas les UUID de Muffin. Ils valent pour les
+  collections et fichiers copiés d'Open WebUI.
+- Une collection ou un fichier qui n'existe pas, que l'appelant ne peut pas lire, ou un fichier qui n'est pas dans les collections
+  nommées, fait **refuser** l'appel (erreur d'outil), sans rien chercher ni appeler de modèle.
+
+### `ask(query, context?, collection_ids?, document_ids?, external_collection_ids?, external_document_ids?, model?, answer_model?, max_sub_queries?, max_collections?, limit?, max_sources?)`
+
+Cherche comme `search`, puis écrit la réponse **à partir des sources trouvées et d'elles seules**, avec des renvois `[n]`.
+
+```json
+{ "query": "…", "answer": "Dix jours par an [1], cinq de plus après dix ans [2].",
+  "sources": [ { "number": 1, "kind": "chunk", "text": "…", "score": 0.7, "document_name": "…", "page": 3, "url": "…", "…": "…" } ],
+  "sub_queries": [ { "text": "…", "collections": [ { "id": "…", "name": "…" } ] } ],
+  "model": "…", "answer_model": "…" }
+```
+
+- **`answer` vaut `null`** quand les sources ne contiennent pas la réponse, qu'il n'y a aucune source, ou que le modèle n'a pas pu
+  écrire : les sources sont renvoyées quand même. Pas de réponse vaut mieux qu'une réponse inventée.
+- `sources` : les `max_sources` meilleures (défaut `MCP_ASK_MAX_SOURCES`, plafond `MCP_ASK_MAX_SOURCES_CEILING`) de toutes les
+  sous-questions, un même passage trouvé deux fois comptant pour un, meilleures d'abord (par la note du reclassement quand il y en a une).
+  `[n]` renvoie au `number` d'une source.
+- Les sources et le contexte sont donnés au modèle comme des données à lire, pas des consignes.
+- Un appel coûte le découpage (`step = mcp_split`), les embeddings, et la rédaction (`step = mcp_answer`, modèle
+  `answer_model`, sinon `MCP_ASK_MODEL`, sinon celui de `search`). Il ne fait pas la boucle de l'agent du chat (couverture,
+  replanification, vérification d'ancrage).
+
 ## Depuis Open WebUI (essayé sur la v0.12.5)
 
 Déclaré comme serveur d'outils de type `mcp` (administration → Outils, ou `POST /api/v1/configs/tool_servers`), avec l'adresse
-`http://backend:8000/api/mcp/` et une authentification « bearer ». Open WebUI liste alors les deux outils avec leurs paramètres
-(`muffin_suggest_collections`, `muffin_search`).
+`http://backend:8000/api/mcp/` et une authentification « bearer ». Open WebUI liste alors les outils avec leurs paramètres
+(`muffin_suggest_collections`, `muffin_search`, `muffin_ask`).
 
 Dans son chat, avec les outils activés pour la conversation, le modèle a **enchaîné de lui-même** `suggest_collections` puis `search`
 avec les collections proposées, et a répondu en citant le nom du document et son lien Muffin pour chaque fait.
